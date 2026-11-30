@@ -36,11 +36,16 @@ html, body { margin: 0; background: var(--bg); color: var(--text);
   -webkit-text-size-adjust: 100%; }
 body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
 .wrap { max-width: 760px; margin: 0 auto; padding: 16px; }
-header { display: flex; align-items: center; gap: 8px; margin: 4px 0 16px; }
-header button { font-size: 15px; padding: 8px 11px; }
+header { display: flex; align-items: center; gap: 6px; margin: 4px 0 16px; }
+header button { font-size: 15px; padding: 8px 10px; }
 header img { width: 36px; height: 36px; border-radius: 9px; }
 header h1 { font-size: 20px; margin: 0; flex: 1; }
-header .who { color: var(--muted); font-size: 13px; display: block; font-weight: 400; }
+html, body { overflow-x: hidden; width: 100%; }
+header h1 { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header button { flex-shrink: 0; }
+.who { color: var(--muted); font-size: 14px; margin: -8px 0 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card, .row .main, .seg, .banner { min-width: 0; max-width: 100%; }
+.sub, .title, .members li { overflow-wrap: anywhere; word-break: break-word; }
 button { font: inherit; border: 0; border-radius: 10px; padding: 9px 14px; cursor: pointer;
   background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 button:disabled { opacity: .5; cursor: default; }
@@ -121,10 +126,11 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px
   <section id="app" class="hidden">
     <header>
       <img src="icon-180.png" alt="">
-      <h1>Wartung<span class="who" id="who"></span></h1>
-      <button id="reloadBtn" onclick="loadAll()">Aktualisieren</button>
+      <h1>Wartung</h1>
+      <button id="reloadBtn" onclick="loadAll()" aria-label="Aktualisieren" title="Aktualisieren" style="font-size:18px;padding:6px 11px">↻</button>
       <button class="plain" onclick="signOut()">Abmelden</button>
     </header>
+    <div class="who" id="who"></div>
     <div id="banner" class="banner hidden"></div>
     <div class="seg">
       <button id="tabH" class="on" onclick="showTab('h')">Haushalte</button>

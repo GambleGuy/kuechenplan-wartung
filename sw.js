@@ -1,7 +1,7 @@
 // Nur die App-Hülle zwischenspeichern; Daten kommen immer frisch von Supabase.
 // Seiten-Dateien werden immer am Server neu geholt (kein Browser-Cache),
 // der Zwischenspeicher dient nur als Notlösung ohne Netz.
-const CACHE = "wartung-v4";
+const CACHE = "wartung-v5";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));

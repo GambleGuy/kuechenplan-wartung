@@ -278,7 +278,7 @@ function render() {
 
 async function copyCode(id) {
   const h = households.find(x => x.id === id); if (!h || !h.invite_code) return;
-  try { await navigator.clipboard.writeText(h.invite_code); toast("Einladungscode kopiert."); }
+  try { await navigator.clipboard.writeText("Küchenplan-App, Haushaltseinladungscode: " + h.invite_code); toast("Einladungscode kopiert."); }
   catch { prompt("Einladungscode", h.invite_code); }
 }
 
@@ -336,7 +336,21 @@ function askDeleteHousehold(id) {
 }
 
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") show("login"); });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// Neue Fassung der Seite sofort übernehmen: Service Worker beim Öffnen und
+// beim Zurückkehren prüfen, bei einem Wechsel einmal neu laden.
+if ("serviceWorker" in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !reloaded) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+    reg.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") reg.update().catch(() => {});
+    });
+  }).catch(() => {});
+}
 start();
 </script>
 </body>

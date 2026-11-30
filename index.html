@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Küchenplan Wartung</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161513" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Wartung">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root {
+  --bg: #f6f3ee; --card: #ffffff; --text: #1d1b18; --muted: #6f6a62;
+  --line: #e6e0d6; --accent: #c2562b; --accent-soft: #f6e2d8;
+  --danger: #b3261e; --danger-soft: #f9dedc; --ok: #2e7d4f; --ok-soft: #dcefe3;
+  --warn: #8a5a00; --warn-soft: #fbedc9;
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161513; --card: #211f1c; --text: #f2efe9; --muted: #a39d93;
+    --line: #34312c; --accent: #e07a4f; --accent-soft: #3d2a20;
+    --danger: #ff8a80; --danger-soft: #3f1f1d; --ok: #7fd1a0; --ok-soft: #1e3427;
+    --warn: #f2c46b; --warn-soft: #3a2f17;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%; }
+body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.wrap { max-width: 760px; margin: 0 auto; padding: 16px; }
+header { display: flex; align-items: center; gap: 8px; margin: 4px 0 16px; }
+header button { font-size: 15px; padding: 8px 11px; }
+header img { width: 36px; height: 36px; border-radius: 9px; }
+header h1 { font-size: 20px; margin: 0; flex: 1; }
+header .who { color: var(--muted); font-size: 13px; display: block; font-weight: 400; }
+button { font: inherit; border: 0; border-radius: 10px; padding: 9px 14px; cursor: pointer;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); color: #fff; }
+button.danger { background: var(--danger-soft); color: var(--danger); }
+button.danger.solid { background: var(--danger); color: #fff; }
+button.plain { background: transparent; color: var(--muted); padding: 9px 8px; }
+input { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); }
+label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px; margin-bottom: 12px; }
+.login { max-width: 380px; margin: 10vh auto 0; }
+.login h1 { font-size: 22px; margin: 12px 0 4px; }
+.login p { color: var(--muted); margin: 0 0 8px; }
+.login img { width: 64px; height: 64px; border-radius: 15px; }
+.err { color: var(--danger); font-size: 14px; margin-top: 10px; min-height: 1em; }
+.banner { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius);
+  padding: 12px 16px; margin-bottom: 14px; font-weight: 600; }
+.seg { display: flex; background: var(--line); border-radius: 11px; padding: 3px; margin-bottom: 14px; }
+.seg button { flex: 1; background: transparent; color: var(--muted); padding: 8px; }
+.seg button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.row { display: flex; align-items: flex-start; gap: 12px; }
+.row .main { flex: 1; min-width: 0; }
+.title { font-weight: 600; overflow-wrap: anywhere; }
+.sub { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.badge { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px;
+  background: var(--line); color: var(--muted); }
+.badge.dev { background: var(--accent-soft); color: var(--accent); }
+.badge.ok { background: var(--ok-soft); color: var(--ok); }
+.badge.warn { background: var(--warn-soft); color: var(--warn); }
+.badge.danger { background: var(--danger-soft); color: var(--danger); }
+.members { margin: 10px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); list-style: none; }
+.members li { font-size: 14px; padding: 2px 0; overflow-wrap: anywhere; }
+.empty { color: var(--muted); text-align: center; padding: 30px 0; }
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px;
+  border-radius: 12px; font-size: 14px; max-width: calc(100% - 32px); z-index: 20; }
+.modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex;
+  align-items: flex-end; justify-content: center; z-index: 10; padding: 16px; }
+@media (min-width: 600px) { .modal-bg { align-items: center; } }
+.modal { background: var(--card); border-radius: 18px; padding: 20px; width: 100%; max-width: 420px;
+  margin-bottom: env(safe-area-inset-bottom); }
+.modal h2 { font-size: 18px; margin: 0 0 8px; }
+.modal p { margin: 0 0 8px; color: var(--muted); }
+.modal .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Anmeldung -->
+  <section id="login" class="login hidden">
+    <img src="icon-180.png" alt="">
+    <h1>Küchenplan Wartung</h1>
+    <p>Nur für Entwickler. Melde dich mit deinem Küchenplan-Konto an.</p>
+    <form id="loginForm">
+      <label for="email">E-Mail</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">Passwort</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <div style="margin-top:16px"><button class="primary" type="submit" id="loginBtn" style="width:100%">Anmelden</button></div>
+      <div class="err" id="loginErr"></div>
+    </form>
+  </section>
+
+  <!-- Kein Zugriff -->
+  <section id="denied" class="login hidden">
+    <img src="icon-180.png" alt="">
+    <h1>Kein Zugriff</h1>
+    <p>Dieses Konto gehört nicht zum Entwickler-Haushalt.</p>
+    <button onclick="signOut()">Abmelden</button>
+  </section>
+
+  <!-- Hauptansicht -->
+  <section id="app" class="hidden">
+    <header>
+      <img src="icon-180.png" alt="">
+      <h1>Wartung<span class="who" id="who"></span></h1>
+      <button id="reloadBtn" onclick="loadAll()">Aktualisieren</button>
+      <button class="plain" onclick="signOut()">Abmelden</button>
+    </header>
+    <div id="banner" class="banner hidden"></div>
+    <div class="seg">
+      <button id="tabH" class="on" onclick="showTab('h')">Haushalte</button>
+      <button id="tabU" onclick="showTab('u')">Nutzer</button>
+    </div>
+    <div id="listH"></div>
+    <div id="listU" class="hidden"></div>
+  </section>
+</div>
+
+<div id="modal" class="modal-bg hidden" onclick="if(event.target===this) closeModal()">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h2 id="mTitle"></h2>
+    <div id="mBody"></div>
+    <div class="err" id="mErr"></div>
+    <div class="actions">
+      <button class="plain" onclick="closeModal()">Abbrechen</button>
+      <button class="danger solid" id="mOk">Löschen</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script>
+// Öffentliche Werte (stecken auch in der App). Kein Admin-Schlüssel hier!
+const SUPABASE_URL = "https://xvtiobvpkarbdppayhbi.supabase.co";
+const SUPABASE_KEY = "sb_publishable_tQB4ivVSgYZhEraHmwuJGg_FZEFyQoR";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true }
+});
+
+let me = null, households = [], users = [];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const fmtDate = (d) => d ? new Date(d).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "–";
+const fmtDateTime = (d) => d ? new Date(d).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "nie";
+const daysSince = (d) => Math.floor((Date.now() - new Date(d).getTime()) / 86400000);
+
+function show(id) {
+  for (const s of ["login", "denied", "app"]) $(s).classList.toggle("hidden", s !== id);
+}
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 3500);
+}
+
+async function start() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return show("login");
+  me = data.session.user;
+  const { data: isDev, error } = await sb.rpc("is_developer");
+  if (error) { toast("Prüfung fehlgeschlagen: " + error.message); return show("login"); }
+  if (isDev !== true) return show("denied");
+  $("who").textContent = me.email || "";
+  show("app");
+  loadAll();
+}
+
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("loginErr").textContent = ""; $("loginBtn").disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+  $("loginBtn").disabled = false;
+  if (error) { $("loginErr").textContent = error.message === "Invalid login credentials" ? "E-Mail oder Passwort stimmt nicht." : error.message; return; }
+  $("password").value = "";
+  start();
+});
+
+async function signOut() { await sb.auth.signOut(); me = null; show("login"); }
+
+function showTab(t) {
+  $("tabH").classList.toggle("on", t === "h"); $("tabU").classList.toggle("on", t === "u");
+  $("listH").classList.toggle("hidden", t !== "h"); $("listU").classList.toggle("hidden", t !== "u");
+}
+
+async function loadAll() {
+  $("reloadBtn").disabled = true;
+  const [h, u] = await Promise.all([sb.rpc("dev_list_households"), sb.rpc("dev_list_users")]);
+  $("reloadBtn").disabled = false;
+  if (h.error || u.error) { toast("Laden fehlgeschlagen: " + (h.error || u.error).message); return; }
+  households = h.data || []; users = u.data || [];
+  render();
+}
+
+function render() {
+  const ready = households.filter(x => x.ready_for_delete);
+  $("banner").classList.toggle("hidden", ready.length === 0);
+  $("banner").textContent = ready.length === 1
+    ? `1 Haushalt ist seit über 30 Tagen leer und kann gelöscht werden: ${ready[0].name}`
+    : `${ready.length} Haushalte sind seit über 30 Tagen leer und können gelöscht werden.`;
+
+  // Haushalte
+  const byHh = {};
+  for (const u of users) if (u.household_id) (byHh[u.household_id] ||= []).push(u);
+  $("listH").innerHTML = households.length ? households.map(h => {
+    const mem = byHh[h.id] || [];
+    const b = [];
+    if (h.role === "entwickler") b.push('<span class="badge dev">Entwickler</span>');
+    if (h.member_count === 0 && h.emptied_at) {
+      b.push(`<span class="badge warn">Leer seit ${daysSince(h.emptied_at)} Tagen</span>`);
+      if (h.ready_for_delete) b.push('<span class="badge danger">Bereit zum Löschen</span>');
+      else if (h.role === "normal") {
+        const at = new Date(new Date(h.emptied_at).getTime() + 30 * 86400000);
+        b.push(`<span class="badge">Löschbar ab ${fmtDate(at)}</span>`);
+      }
+    } else if (h.member_count === 0) {
+      b.push('<span class="badge warn">Leer</span>');
+    }
+    return `<div class="card"><div class="row"><div class="main">
+        <div class="title">${esc(h.name)}</div>
+        <div class="sub">${h.member_count} Mitglieder · ${h.recipe_count} Rezepte · ${h.food_count} Lebensmittel · seit ${fmtDate(h.created_at)}</div>
+        <div class="badges">${b.join("")}</div>
+      </div>
+      ${h.ready_for_delete ? `<button class="danger" onclick="askDeleteHousehold('${h.id}')">Löschen</button>` : ""}
+      </div>
+      ${mem.length ? `<ul class="members">${mem.map(m => `<li>${esc(m.member_name || "Ohne Namen")} · <span class="sub">${esc(m.email)}</span></li>`).join("")}</ul>` : ""}
+    </div>`;
+  }).join("") : '<div class="empty">Keine Haushalte.</div>';
+
+  // Nutzer
+  $("listU").innerHTML = users.length ? users.map(u => {
+    const isMe = me && u.id === me.id;
+    const isDevUser = u.household_role === "entwickler";
+    const b = [];
+    if (isMe) b.push('<span class="badge ok">Du</span>');
+    if (isDevUser) b.push('<span class="badge dev">Entwickler</span>');
+    if (!u.household_id) b.push('<span class="badge warn">Ohne Haushalt</span>');
+    const canDelete = !isMe && !isDevUser;
+    return `<div class="card"><div class="row"><div class="main">
+        <div class="title">${esc(u.member_name || u.email || "Unbekannt")}</div>
+        <div class="sub">${esc(u.email)}${u.household_name ? " · " + esc(u.household_name) : ""}</div>
+        <div class="sub">Konto seit ${fmtDate(u.created_at)} · zuletzt angemeldet ${fmtDateTime(u.last_sign_in_at)}</div>
+        <div class="badges">${b.join("")}</div>
+      </div>
+      ${canDelete ? `<button class="danger" onclick="askDeleteUser('${u.id}')">Löschen</button>` : ""}
+    </div></div>`;
+  }).join("") : '<div class="empty">Keine Nutzer.</div>';
+}
+
+// --- Bestätigen + Löschen über die Edge Function "wartung" ---
+let pending = null;
+function openModal(title, html, onOk) {
+  $("mTitle").textContent = title; $("mBody").innerHTML = html; $("mErr").textContent = "";
+  $("mOk").disabled = false; pending = onOk; $("modal").classList.remove("hidden");
+}
+function closeModal() { $("modal").classList.add("hidden"); pending = null; }
+$("mOk").addEventListener("click", async () => {
+  if (!pending) return;
+  $("mOk").disabled = true; $("mErr").textContent = "";
+  try { await pending(); closeModal(); }
+  catch (e) { $("mErr").textContent = e.message || String(e); $("mOk").disabled = false; }
+});
+
+async function callWartung(body) {
+  const { data, error } = await sb.functions.invoke("wartung", { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch {}
+    throw new Error(msg);
+  }
+  if (data && data.error) throw new Error(data.error);
+  return data;
+}
+
+function askDeleteUser(id) {
+  const u = users.find(x => x.id === id); if (!u) return;
+  const hh = u.household_id ? households.find(h => h.id === u.household_id) : null;
+  const last = hh && hh.member_count === 1;
+  openModal("Nutzer löschen?",
+    `<p><b>${esc(u.member_name || u.email)}</b> (${esc(u.email)}) wird endgültig gelöscht und kann sich nicht mehr anmelden.</p>` +
+    (last ? `<p>Er oder sie ist das letzte Mitglied von „${esc(hh.name)}“. Der Haushalt bleibt erst einmal 30 Tage erhalten und erscheint danach hier zum Löschen.</p>` : ""),
+    async () => {
+      await callWartung({ action: "delete_user", user_id: id });
+      toast("Nutzer gelöscht."); await loadAll();
+    });
+}
+
+function askDeleteHousehold(id) {
+  const h = households.find(x => x.id === id); if (!h) return;
+  openModal("Haushalt endgültig löschen?",
+    `<p>„${esc(h.name)}“ ist seit ${daysSince(h.emptied_at)} Tagen leer. Gelöscht werden alle Rezepte (${h.recipe_count}), Lebensmittel (${h.food_count}), Fotos, Planer, Einkaufsliste und Tracking. Das lässt sich nicht rückgängig machen.</p>
+     <label for="confirmName">Zum Bestätigen den Namen eintippen</label>
+     <input id="confirmName" autocomplete="off" placeholder="${esc(h.name)}">`,
+    async () => {
+      const name = $("confirmName").value.trim();
+      if (name !== String(h.name).trim()) throw new Error("Der Name stimmt nicht.");
+      const r = await callWartung({ action: "delete_household", household_id: id, confirm_name: name });
+      toast(`Haushalt gelöscht (${r.photos_removed ?? 0} Fotos entfernt).`); await loadAll();
+    });
+  setTimeout(() => $("confirmName")?.focus(), 50);
+}
+
+sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") show("login"); });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+start();
+</script>
+</body>
+</html>

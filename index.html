@@ -93,6 +93,9 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px
 .modal h2 { font-size: 18px; margin: 0 0 8px; }
 .modal p { margin: 0 0 8px; color: var(--muted); }
 .modal .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+.code { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+.code b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); letter-spacing: .5px; overflow-wrap: anywhere; }
+.code button { font-size: 13px; padding: 5px 10px; }
 .hidden { display: none !important; }
 </style>
 </head>
@@ -244,6 +247,8 @@ function render() {
         <div class="title">${esc(h.name)}</div>
         <div class="sub">${h.member_count} Mitglieder · ${h.recipe_count} Rezepte · ${h.food_count} Lebensmittel · seit ${fmtDate(h.created_at)}</div>
         <div class="badges">${b.join("")}</div>
+        ${h.invite_code ? `<div class="code">Einladungscode <b>${esc(h.invite_code)}</b> <button onclick="copyCode('${h.id}')">Kopieren</button></div>`
+          : (h.invite_code === undefined ? `<div class="code">Einladungscode: bitte migration_25 ausführen</div>` : "")}
       </div>
       ${h.ready_for_delete ? `<button class="danger" onclick="askDeleteHousehold('${h.id}')">Löschen</button>` : ""}
       </div>
@@ -269,6 +274,12 @@ function render() {
       ${canDelete ? `<button class="danger" onclick="askDeleteUser('${u.id}')">Löschen</button>` : ""}
     </div></div>`;
   }).join("") : '<div class="empty">Keine Nutzer.</div>';
+}
+
+async function copyCode(id) {
+  const h = households.find(x => x.id === id); if (!h || !h.invite_code) return;
+  try { await navigator.clipboard.writeText(h.invite_code); toast("Einladungscode kopiert."); }
+  catch { prompt("Einladungscode", h.invite_code); }
 }
 
 // --- Bestätigen + Löschen über die Edge Function "wartung" ---

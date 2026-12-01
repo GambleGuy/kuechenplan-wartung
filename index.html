@@ -238,7 +238,7 @@ function render() {
       if (h.ready_for_delete) b.push('<span class="badge danger">Bereit zum Löschen</span>');
       else if (h.role === "normal") {
         const at = new Date(new Date(h.emptied_at).getTime() + 30 * 86400000);
-        b.push(`<span class="badge">Löschbar ab ${fmtDate(at)}</span>`);
+        b.push(`<span class="badge">30 Tage um am ${fmtDate(at)}</span>`);
       }
     } else if (h.member_count === 0) {
       b.push('<span class="badge warn">Leer</span>');
@@ -250,7 +250,7 @@ function render() {
         ${h.invite_code ? `<div class="code">Einladungscode <b>${esc(h.invite_code)}</b> <button onclick="copyCode('${h.id}')">Kopieren</button></div>`
           : (h.invite_code === undefined ? `<div class="code">Einladungscode: bitte migration_25 ausführen</div>` : "")}
       </div>
-      ${h.ready_for_delete ? `<button class="danger" onclick="askDeleteHousehold('${h.id}')">Löschen</button>` : ""}
+      ${(h.role === "normal" && h.member_count === 0) ? `<button class="danger" onclick="askDeleteHousehold('${h.id}')">Löschen</button>` : ""}
       </div>
       ${mem.length ? `<ul class="members">${mem.map(m => `<li>${esc(m.member_name || "Ohne Namen")} · <span class="sub">${esc(m.email)}</span></li>`).join("")}</ul>` : ""}
     </div>`;
@@ -323,7 +323,8 @@ function askDeleteUser(id) {
 function askDeleteHousehold(id) {
   const h = households.find(x => x.id === id); if (!h) return;
   openModal("Haushalt endgültig löschen?",
-    `<p>„${esc(h.name)}“ ist seit ${daysSince(h.emptied_at)} Tagen leer. Gelöscht werden alle Rezepte (${h.recipe_count}), Lebensmittel (${h.food_count}), Fotos, Planer, Einkaufsliste und Tracking. Das lässt sich nicht rückgängig machen.</p>
+    `<p>„${esc(h.name)}“ ist ${h.emptied_at ? `seit ${daysSince(h.emptied_at)} Tagen ` : ""}leer. Gelöscht werden alle Rezepte (${h.recipe_count}), Lebensmittel (${h.food_count}), Fotos, Planer, Einkaufsliste und Tracking. Das lässt sich nicht rückgängig machen.</p>
+     ${h.ready_for_delete ? "" : `<p>Die 30 Tage sind noch nicht um: Mit dem Einladungscode kann danach niemand mehr zurück in diesen Haushalt.</p>`}
      <label for="confirmName">Zum Bestätigen den Namen eintippen</label>
      <input id="confirmName" autocomplete="off" placeholder="${esc(h.name)}">`,
     async () => {

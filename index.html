@@ -54,7 +54,7 @@ button.primary { background: var(--accent); color: #fff; }
 button.danger { background: var(--danger-soft); color: var(--danger); }
 button.danger.solid { background: var(--danger); color: #fff; }
 button.plain { background: transparent; color: var(--muted); padding: 9px 8px; }
-input { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+input, textarea { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--card); color: var(--text); }
 label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
@@ -97,6 +97,12 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px
 .code { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
 .code b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); letter-spacing: .5px; overflow-wrap: anywhere; }
 .code button { font-size: 13px; padding: 5px 10px; }
+.check { display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; color: var(--text); font-size: 15px; }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+textarea { resize: vertical; min-height: 84px; }
+.run a { color: var(--accent); font-size: 14px; text-decoration: none; font-weight: 600; }
+.hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+.hint ol { margin: 6px 0 0; padding-left: 20px; }
 .hidden { display: none !important; }
 </style>
 </head>
@@ -139,9 +145,25 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px
     <div class="seg">
       <button id="tabH" class="on" onclick="showTab('h')">Haushalte</button>
       <button id="tabU" onclick="showTab('u')">Nutzer</button>
+      <button id="tabR" onclick="showTab('r')">Release</button>
     </div>
     <div id="listH"></div>
     <div id="listU" class="hidden"></div>
+    <div id="listR" class="hidden">
+      <div class="card">
+        <div class="title">Neue Version für SideStore</div>
+        <div class="sub" id="relCurrent">Lade aktuellen Stand …</div>
+        <label for="relVersion">Version</label>
+        <input id="relVersion" inputmode="decimal" autocomplete="off" placeholder="z. B. 0.6">
+        <label for="relNotes">Was neu ist</label>
+        <textarea id="relNotes" placeholder="Fehlerbehebungen und Verbesserungen."></textarea>
+        <label class="check"><input type="checkbox" id="relTest"> Nur Testversion (in SideStore erscheint nichts)</label>
+        <div style="margin-top:14px"><button class="primary" id="relStart" style="width:100%" onclick="askRelease()">Release starten</button></div>
+        <p class="hint">Gebaut wird der Stand, der auf GitHub liegt. Änderungen aus Xcode vorher pushen. Dauert etwa 10 bis 15 Minuten.</p>
+        <div class="err" id="relErr"></div>
+      </div>
+      <div id="relRuns"></div>
+    </div>
   </section>
 </div>
 
@@ -206,12 +228,17 @@ $("loginForm").addEventListener("submit", async (e) => {
 
 async function signOut() { await sb.auth.signOut(); me = null; show("login"); }
 
+let tab = "h";
 function showTab(t) {
-  $("tabH").classList.toggle("on", t === "h"); $("tabU").classList.toggle("on", t === "u");
-  $("listH").classList.toggle("hidden", t !== "h"); $("listU").classList.toggle("hidden", t !== "u");
+  tab = t;
+  for (const [k, b, l] of [["h", "tabH", "listH"], ["u", "tabU", "listU"], ["r", "tabR", "listR"]]) {
+    $(b).classList.toggle("on", t === k); $(l).classList.toggle("hidden", t !== k);
+  }
+  if (t === "r") loadRelease();
 }
 
 async function loadAll() {
+  if (tab === "r") loadRelease();
   $("reloadBtn").disabled = true;
   const [h, u] = await Promise.all([sb.rpc("dev_list_households"), sb.rpc("dev_list_users")]);
   $("reloadBtn").disabled = false;
@@ -285,7 +312,8 @@ async function copyCode(id) {
 
 // --- Bestätigen + Löschen über die Edge Function "wartung" ---
 let pending = null;
-function openModal(title, html, onOk) {
+function openModal(title, html, onOk, okText = "Löschen", okClass = "danger solid") {
+  $("mOk").textContent = okText; $("mOk").className = okClass;
   $("mTitle").textContent = title; $("mBody").innerHTML = html; $("mErr").textContent = "";
   $("mOk").disabled = false; pending = onOk; $("modal").classList.remove("hidden");
 }
@@ -335,6 +363,82 @@ function askDeleteHousehold(id) {
       toast(`Haushalt gelöscht (${r.photos_removed ?? 0} Fotos entfernt).`); await loadAll();
     });
   setTimeout(() => $("confirmName")?.focus(), 50);
+}
+
+// --- Release über die Edge Function "release" (startet den GitHub-Ablauf) ---
+let rel = null, relTimer = null, relSuggestFilled = false;
+async function callRelease(body) {
+  const { data, error } = await sb.functions.invoke("release", { body });
+  if (error) {
+    let msg = error.message, setup = false;
+    try { const j = await error.context.json(); if (j && j.error) { msg = j.error; setup = !!j.setup; } } catch {}
+    const e = new Error(msg); e.setup = setup; throw e;
+  }
+  if (data && data.error) { const e = new Error(data.error); e.setup = !!data.setup; throw e; }
+  return data;
+}
+const RUN_STATE = {
+  queued: ["Wartet", "badge"], waiting: ["Wartet", "badge"], requested: ["Wartet", "badge"], pending: ["Wartet", "badge"],
+  in_progress: ["Läuft …", "badge warn"],
+  success: ["Fertig", "badge ok"], failure: ["Fehlgeschlagen", "badge danger"],
+  cancelled: ["Abgebrochen", "badge"], timed_out: ["Zeit überschritten", "badge danger"],
+};
+async function loadRelease() {
+  clearTimeout(relTimer);
+  try {
+    rel = await callRelease({ action: "info" });
+    $("relErr").textContent = "";
+  } catch (e) {
+    $("relCurrent").textContent = "";
+    $("relRuns").innerHTML = e.setup
+      ? `<div class="card"><div class="title">Noch nicht eingerichtet</div><p class="hint">${esc(e.message)}</p></div>`
+      : "";
+    if (!e.setup) $("relErr").textContent = e.message;
+    $("relStart").disabled = !!e.setup;
+    return;
+  }
+  $("relStart").disabled = false;
+  $("relCurrent").textContent = rel.current
+    ? `In SideStore ist gerade Version ${rel.current} (vom ${fmtDate(rel.currentDate)}).`
+    : "Aktuelle Version in SideStore nicht lesbar.";
+  if (!relSuggestFilled && rel.suggested && !$("relVersion").value) { $("relVersion").value = rel.suggested; relSuggestFilled = true; }
+  const runs = rel.runs || [];
+  const active = runs.some(r => r.status !== "completed");
+  $("relRuns").innerHTML = runs.length ? `<div class="sub" style="margin:4px 2px 8px">Letzte Läufe</div>` + runs.map(r => {
+    const [txt, cls] = RUN_STATE[r.status === "completed" ? r.conclusion : r.status] || [r.conclusion || r.status, "badge"];
+    const mins = Math.max(1, Math.round((new Date(r.status === "completed" ? r.updated_at : Date.now()) - new Date(r.created_at)) / 60000));
+    return `<div class="card run"><div class="row"><div class="main">
+        <div class="title">${esc(r.title)}</div>
+        <div class="sub">${fmtDateTime(r.created_at)} · ${mins} Min.</div>
+        <div class="badges"><span class="${cls}">${txt}</span></div>
+      </div><a href="${esc(r.url)}" target="_blank" rel="noopener">Details</a></div></div>`;
+  }).join("") : "";
+  if (active) {
+    $("relStart").disabled = true;
+    $("relStart").textContent = "Release läuft …";
+    relTimer = setTimeout(() => { if (tab === "r" && document.visibilityState === "visible") loadRelease(); }, 15000);
+  } else {
+    $("relStart").textContent = "Release starten";
+  }
+}
+function askRelease() {
+  const version = $("relVersion").value.trim().replace(",", ".");
+  const notes = $("relNotes").value.trim();
+  const test = $("relTest").checked;
+  $("relErr").textContent = "";
+  if (!/^\d+(\.\d+){1,2}$/.test(version)) { $("relErr").textContent = "Version bitte wie 0.6 angeben."; return; }
+  if (!test && rel && rel.current && version === rel.current) { $("relErr").textContent = `Version ${version} gibt es schon. Bitte eine höhere nehmen.`; return; }
+  openModal(test ? `Testversion ${version} bauen?` : `Version ${version} veröffentlichen?`,
+    test
+      ? `<p>GitHub baut die App und legt sie als Vorab-Release ab. In SideStore erscheint nichts.</p>`
+      : `<p>GitHub baut die App, legt das Release an und trägt es in die SideStore-Quelle ein. Danach sieht dein Freund das Update.</p>
+         <p>„${esc(notes || "Fehlerbehebungen und Verbesserungen.")}“</p>`,
+    async () => {
+      await callRelease({ action: "start", version, notes, test });
+      toast("Release gestartet.");
+      if (!test) $("relNotes").value = "";
+      setTimeout(loadRelease, 4000);
+    }, test ? "Test starten" : "Veröffentlichen", "primary");
 }
 
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") show("login"); });

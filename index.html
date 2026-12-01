@@ -12,8 +12,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Wartung">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png?v=2">
-<link rel="icon" href="icon-192.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="wartung-icon-180.png">
+<link rel="apple-touch-icon" sizes="512x512" href="wartung-icon-512.png">
+<link rel="icon" href="wartung-icon-192.png">
 <style>
 :root {
   --bg: #f6f3ee; --card: #ffffff; --text: #1d1b18; --muted: #6f6a62;
@@ -104,7 +105,7 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px
 
   <!-- Anmeldung -->
   <section id="login" class="login hidden">
-    <img src="icon-180.png" alt="">
+    <img src="wartung-icon-180.png" alt="">
     <h1>Küchenplan Wartung</h1>
     <p>Nur für Entwickler. Melde dich mit deinem Küchenplan-Konto an.</p>
     <form id="loginForm">
@@ -119,7 +120,7 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px
 
   <!-- Kein Zugriff -->
   <section id="denied" class="login hidden">
-    <img src="icon-180.png" alt="">
+    <img src="wartung-icon-180.png" alt="">
     <h1>Kein Zugriff</h1>
     <p>Dieses Konto gehört nicht zum Entwickler-Haushalt.</p>
     <button onclick="signOut()">Abmelden</button>
@@ -128,7 +129,7 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px
   <!-- Hauptansicht -->
   <section id="app" class="hidden">
     <header>
-      <img src="icon-180.png" alt="">
+      <img src="wartung-icon-180.png" alt="">
       <h1>Wartung</h1>
       <button id="reloadBtn" onclick="loadAll()" aria-label="Aktualisieren" title="Aktualisieren" style="font-size:18px;padding:6px 11px">↻</button>
       <button class="plain" onclick="signOut()">Abmelden</button>

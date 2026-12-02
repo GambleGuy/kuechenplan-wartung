@@ -378,7 +378,7 @@ async function callRelease(body) {
   return data;
 }
 const RUN_STATE = {
-  queued: ["Wartet", "badge"], waiting: ["Wartet", "badge"], requested: ["Wartet", "badge"], pending: ["Wartet", "badge"],
+  queued: ["Wartet auf freien Mac", "badge"], waiting: ["Wartet auf freien Mac", "badge"], requested: ["Wartet auf freien Mac", "badge"], pending: ["Wartet auf freien Mac", "badge"],
   in_progress: ["Läuft …", "badge warn"],
   success: ["Fertig", "badge ok"], failure: ["Fehlgeschlagen", "badge danger"],
   cancelled: ["Abgebrochen", "badge"], timed_out: ["Zeit überschritten", "badge danger"],
@@ -436,7 +436,8 @@ function askRelease() {
     async () => {
       await callRelease({ action: "start", version, notes, test });
       toast("Release gestartet.");
-      if (!test) $("relNotes").value = "";
+      $("relVersion").value = ""; $("relNotes").value = ""; $("relTest").checked = false;
+      relSuggestFilled = true; // Felder bleiben leer, bis die Seite neu geladen wird
       setTimeout(loadRelease, 4000);
     }, test ? "Test starten" : "Veröffentlichen", "primary");
 }

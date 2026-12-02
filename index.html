@@ -157,9 +157,14 @@ textarea { resize: vertical; min-height: 84px; }
         <input id="relVersion" inputmode="decimal" autocomplete="off" placeholder="z. B. 0.6">
         <label for="relNotes">Was neu ist</label>
         <textarea id="relNotes" placeholder="Fehlerbehebungen und Verbesserungen."></textarea>
+        <label>Bauen auf</label>
+        <div class="seg" style="margin-bottom:4px">
+          <button id="whereMac" onclick="setWhere('mac')">Mein Mac</button>
+          <button id="whereCloud" onclick="setWhere('cloud')">GitHub-Cloud</button>
+        </div>
         <label class="check"><input type="checkbox" id="relTest"> Nur Testversion (in SideStore erscheint nichts)</label>
         <div style="margin-top:14px"><button class="primary" id="relStart" style="width:100%" onclick="askRelease()">Release starten</button></div>
-        <p class="hint">Gebaut wird der Stand, der auf GitHub liegt. Änderungen aus Xcode vorher pushen. Dauert etwa 10 bis 15 Minuten.</p>
+        <p class="hint" id="relHint"></p>
         <div class="err" id="relErr"></div>
       </div>
       <div id="relRuns"></div>
@@ -367,6 +372,17 @@ function askDeleteHousehold(id) {
 
 // --- Release über die Edge Function "release" (startet den GitHub-Ablauf) ---
 let rel = null, relTimer = null, relSuggestFilled = false;
+let relWhere = "mac";
+try { relWhere = localStorage.getItem("relWhere") === "cloud" ? "cloud" : "mac"; } catch {}
+function setWhere(w) {
+  relWhere = w;
+  try { localStorage.setItem("relWhere", w); } catch {}
+  $("whereMac").classList.toggle("on", w === "mac"); $("whereCloud").classList.toggle("on", w === "cloud");
+  $("relHint").textContent = w === "mac"
+    ? "Baut direkt aus Documents/Kuechenplan auf deinem MacBook, ohne Push. Der Mac muss an sein. Dauert etwa 5 bis 10 Minuten."
+    : "Baut den Stand, der auf GitHub liegt (vorher pushen). GitHub-Rechner sind manchmal belegt, dann wartet der Lauf.";
+}
+setWhere(relWhere);
 async function callRelease(body) {
   const { data, error } = await sb.functions.invoke("release", { body });
   if (error) {
@@ -378,7 +394,7 @@ async function callRelease(body) {
   return data;
 }
 const RUN_STATE = {
-  queued: ["Wartet auf freien Mac", "badge"], waiting: ["Wartet auf freien Mac", "badge"], requested: ["Wartet auf freien Mac", "badge"], pending: ["Wartet auf freien Mac", "badge"],
+  queued: ["Wartet auf Mac", "badge"], waiting: ["Wartet auf Mac", "badge"], requested: ["Wartet auf Mac", "badge"], pending: ["Wartet auf Mac", "badge"],
   in_progress: ["Läuft …", "badge warn"],
   success: ["Fertig", "badge ok"], failure: ["Fehlgeschlagen", "badge danger"],
   cancelled: ["Abgebrochen", "badge"], timed_out: ["Zeit überschritten", "badge danger"],
@@ -430,11 +446,11 @@ function askRelease() {
   if (!test && rel && rel.current && version === rel.current) { $("relErr").textContent = `Version ${version} gibt es schon. Bitte eine höhere nehmen.`; return; }
   openModal(test ? `Testversion ${version} bauen?` : `Version ${version} veröffentlichen?`,
     test
-      ? `<p>GitHub baut die App und legt sie als Vorab-Release ab. In SideStore erscheint nichts.</p>`
-      : `<p>GitHub baut die App, legt das Release an und trägt es in die SideStore-Quelle ein. Danach sieht dein Freund das Update.</p>
+      ? `<p>${relWhere === "mac" ? "Dein Mac" : "GitHub"} baut die App und legt sie als Vorab-Release ab. In SideStore erscheint nichts.</p>`
+      : `<p>${relWhere === "mac" ? "Dein Mac" : "GitHub"} baut die App, legt das Release an und trägt es in die SideStore-Quelle ein. Danach sieht dein Freund das Update.</p>
          <p>„${esc(notes || "Fehlerbehebungen und Verbesserungen.")}“</p>`,
     async () => {
-      await callRelease({ action: "start", version, notes, test });
+      await callRelease({ action: "start", version, notes, test, where: relWhere });
       toast("Release gestartet.");
       $("relVersion").value = ""; $("relNotes").value = ""; $("relTest").checked = false;
       relSuggestFilled = true; // Felder bleiben leer, bis die Seite neu geladen wird

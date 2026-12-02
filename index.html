@@ -154,7 +154,7 @@ textarea { resize: vertical; min-height: 84px; }
         <div class="title">Neue Version für SideStore</div>
         <div class="sub" id="relCurrent">Lade aktuellen Stand …</div>
         <label for="relVersion">Version</label>
-        <input id="relVersion" inputmode="decimal" autocomplete="off" placeholder="z. B. 0.6">
+        <input id="relVersion" inputmode="decimal" autocomplete="off" placeholder="wird vorgeschlagen">
         <label for="relNotes">Was neu ist</label>
         <textarea id="relNotes" placeholder="Fehlerbehebungen und Verbesserungen."></textarea>
         <label>Bauen auf</label>
@@ -371,7 +371,37 @@ function askDeleteHousehold(id) {
 }
 
 // --- Release über die Edge Function "release" (startet den GitHub-Ablauf) ---
-let rel = null, relTimer = null, relSuggestFilled = false;
+let rel = null, relTimer = null, relEdited = false;
+// Versionen: höchstens drei Zahlen (0.7 oder 0.7.1), verglichen Teil für Teil.
+const vParts = (v) => String(v || "").split(".").map(n => parseInt(n, 10) || 0);
+function vCmp(a, b) {
+  const x = vParts(a), y = vParts(b);
+  for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+  return 0;
+}
+// Vorschlag: echtes Release = nächste Hauptstufe nach der veröffentlichten Version
+// (0.7 → 0.8), außer es gab schon einen Test mit einer höheren zweistelligen Nummer.
+// Testversion = veröffentlichte Version plus laufende dritte Zahl (0.7 → 0.7.1, 0.7.2 …).
+function suggestions() {
+  const cur = rel && rel.current ? rel.current : "0.0";
+  const [a, b] = vParts(cur);
+  const used = (rel && rel.runs || [])
+    .filter(r => r.status !== "completed" || r.conclusion === "success")
+    .map(r => { const m = /Küchenplan (\d+(?:\.\d+){0,2})( · Test)?/.exec(r.title || ""); return m ? { v: m[1], test: !!m[2] } : null; })
+    .filter(Boolean);
+  let real = `${a}.${b + 1}`;
+  for (const u of used) if (vParts(u.v).length === 2 && vCmp(u.v, cur) > 0 && vCmp(u.v, real) > 0) real = u.v;
+  let n = 0;
+  for (const u of used) { const p = vParts(u.v); if (p.length === 3 && p[0] === a && p[1] === b) n = Math.max(n, p[2]); }
+  return { real, test: `${a}.${b}.${n + 1}` };
+}
+function suggestVersion() {
+  if (relEdited || !rel) return;
+  const s = suggestions();
+  $("relVersion").value = $("relTest").checked ? s.test : s.real;
+}
+$("relVersion").addEventListener("input", () => { relEdited = $("relVersion").value.trim() !== ""; });
+$("relTest").addEventListener("change", suggestVersion);
 let relWhere = "mac";
 try { relWhere = localStorage.getItem("relWhere") === "cloud" ? "cloud" : "mac"; } catch {}
 function setWhere(w) {
@@ -417,7 +447,7 @@ async function loadRelease() {
   $("relCurrent").textContent = rel.current
     ? `In SideStore ist gerade Version ${rel.current} (vom ${fmtDate(rel.currentDate)}).`
     : "Aktuelle Version in SideStore nicht lesbar.";
-  if (!relSuggestFilled && rel.suggested && !$("relVersion").value) { $("relVersion").value = rel.suggested; relSuggestFilled = true; }
+  suggestVersion();
   const runs = rel.runs || [];
   const active = runs.some(r => r.status !== "completed");
   $("relRuns").innerHTML = runs.length ? `<div class="sub" style="margin:4px 2px 8px">Letzte Läufe</div>` + runs.map(r => {
@@ -442,8 +472,8 @@ function askRelease() {
   const notes = $("relNotes").value.trim();
   const test = $("relTest").checked;
   $("relErr").textContent = "";
-  if (!/^\d+(\.\d+){1,2}$/.test(version)) { $("relErr").textContent = "Version bitte wie 0.6 angeben."; return; }
-  if (!test && rel && rel.current && version === rel.current) { $("relErr").textContent = `Version ${version} gibt es schon. Bitte eine höhere nehmen.`; return; }
+  if (!/^\d{1,4}(\.\d{1,4}){1,2}$/.test(version)) { $("relErr").textContent = "Version bitte wie 0.8 oder 0.7.1 angeben (höchstens drei Zahlen)."; return; }
+  if (!test && rel && rel.current && vCmp(version, rel.current) <= 0) { $("relErr").textContent = `Die Version muss höher sein als ${rel.current}.`; return; }
   openModal(test ? `Testversion ${version} bauen?` : `Version ${version} veröffentlichen?`,
     test
       ? `<p>${relWhere === "mac" ? "Dein Mac" : "GitHub"} baut die App und legt sie als Vorab-Release ab. In SideStore erscheint nichts.</p>`
@@ -452,8 +482,8 @@ function askRelease() {
     async () => {
       await callRelease({ action: "start", version, notes, test, where: relWhere });
       toast("Release gestartet.");
-      $("relVersion").value = ""; $("relNotes").value = ""; $("relTest").checked = false;
-      relSuggestFilled = true; // Felder bleiben leer, bis die Seite neu geladen wird
+      // Felder leeren; die Version füllt sich beim nächsten Laden mit dem neuen Vorschlag.
+      $("relVersion").value = ""; $("relNotes").value = ""; $("relTest").checked = false; relEdited = false;
       setTimeout(loadRelease, 4000);
     }, test ? "Test starten" : "Veröffentlichen", "primary");
 }

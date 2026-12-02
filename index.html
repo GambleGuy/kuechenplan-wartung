@@ -195,7 +195,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true }
 });
 
-let me = null, households = [], users = [];
+let me = null, households = [], users = [], purgeLog = [];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const fmtDate = (d) => d ? new Date(d).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "–";
@@ -246,7 +246,9 @@ function showTab(t) {
 async function loadAll() {
   if (tab === "r") loadRelease();
   $("reloadBtn").disabled = true;
-  const [h, u] = await Promise.all([sb.rpc("dev_list_households"), sb.rpc("dev_list_users")]);
+  const [h, u, pl] = await Promise.all([sb.rpc("dev_list_households"), sb.rpc("dev_list_users"),
+    sb.from("household_purge_log").select("*").eq("dry_run", false).order("run_at", { ascending: false }).limit(5)]);
+  purgeLog = pl.error ? [] : (pl.data || []);  // Tabelle fehlt vor migration_26: einfach leer
   $("reloadBtn").disabled = false;
   if (h.error || u.error) { toast("Laden fehlgeschlagen: " + (h.error || u.error).message); return; }
   households = h.data || []; users = u.data || [];
@@ -257,8 +259,8 @@ function render() {
   const ready = households.filter(x => x.ready_for_delete);
   $("banner").classList.toggle("hidden", ready.length === 0);
   $("banner").textContent = ready.length === 1
-    ? `1 Haushalt ist seit über 30 Tagen leer und kann gelöscht werden: ${ready[0].name}`
-    : `${ready.length} Haushalte sind seit über 30 Tagen leer und können gelöscht werden.`;
+    ? `1 Haushalt ist seit über 30 Tagen leer und wird heute Nacht automatisch gelöscht: ${ready[0].name}`
+    : `${ready.length} Haushalte sind seit über 30 Tagen leer und werden heute Nacht automatisch gelöscht.`;
 
   // Haushalte
   const byHh = {};
@@ -272,7 +274,7 @@ function render() {
       if (h.ready_for_delete) b.push('<span class="badge danger">Bereit zum Löschen</span>');
       else if (h.role === "normal") {
         const at = new Date(new Date(h.emptied_at).getTime() + 30 * 86400000);
-        b.push(`<span class="badge">30 Tage um am ${fmtDate(at)}</span>`);
+        b.push(`<span class="badge">Wird ab ${fmtDate(at)} automatisch gelöscht</span>`);
       }
     } else if (h.member_count === 0) {
       b.push('<span class="badge warn">Leer</span>');
@@ -289,6 +291,12 @@ function render() {
       ${mem.length ? `<ul class="members">${mem.map(m => `<li>${esc(m.member_name || "Ohne Namen")} · <span class="sub">${esc(m.email)}</span></li>`).join("")}</ul>` : ""}
     </div>`;
   }).join("") : '<div class="empty">Keine Haushalte.</div>';
+  if (purgeLog.length) {
+    $("listH").innerHTML += `<div class="sub" style="margin:14px 2px 8px">Zuletzt automatisch gelöscht</div>` +
+      purgeLog.map(l => `<div class="card"><div class="title">${esc(l.household_name || "Ohne Namen")}</div>
+        <div class="sub">${fmtDateTime(l.run_at)} · ${l.ok ? `${l.photos_removed} Fotos entfernt` : esc(l.message || "Fehler")}</div>
+        <div class="badges"><span class="badge ${l.ok ? "ok" : "danger"}">${l.ok ? "Gelöscht" : "Nicht gelöscht"}</span></div></div>`).join("");
+  }
 
   // Nutzer
   $("listU").innerHTML = users.length ? users.map(u => {
@@ -348,7 +356,7 @@ function askDeleteUser(id) {
   const last = hh && hh.member_count === 1;
   openModal("Nutzer löschen?",
     `<p><b>${esc(u.member_name || u.email)}</b> (${esc(u.email)}) wird endgültig gelöscht und kann sich nicht mehr anmelden.</p>` +
-    (last ? `<p>Er oder sie ist das letzte Mitglied von „${esc(hh.name)}“. Der Haushalt bleibt erst einmal 30 Tage erhalten und erscheint danach hier zum Löschen.</p>` : ""),
+    (last ? `<p>Er oder sie ist das letzte Mitglied von „${esc(hh.name)}“. Der Haushalt bleibt 30 Tage erhalten und wird danach automatisch gelöscht.</p>` : ""),
     async () => {
       await callWartung({ action: "delete_user", user_id: id });
       toast("Nutzer gelöscht."); await loadAll();

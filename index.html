@@ -163,7 +163,7 @@ textarea { resize: vertical; min-height: 84px; }
           <button id="whereCloud" onclick="setWhere('cloud')">GitHub-Cloud</button>
         </div>
         <label class="check"><input type="checkbox" id="relTest"> Nur Testversion (in SideStore erscheint nichts)</label>
-        <label class="check"><input type="checkbox" id="relWatch"> Watch-App drinlassen (nur für das Watch-fähige SideStore)</label>
+        <label class="check"><input type="checkbox" id="relWatch" checked> Watch-App drinlassen (braucht das Watch-fähige SideStore)</label>
         <div style="margin-top:14px"><button class="primary" id="relStart" style="width:100%" onclick="askRelease()">Release starten</button></div>
         <p class="hint" id="relHint"></p>
         <div class="err" id="relErr"></div>
@@ -489,12 +489,12 @@ function askRelease() {
       ? `<p>${relWhere === "mac" ? "Dein Mac" : "GitHub"} baut die App und legt sie als Vorab-Release ab. In SideStore erscheint nichts.</p>`
       : `<p>${relWhere === "mac" ? "Dein Mac" : "GitHub"} baut die App, legt das Release an und trägt es in die SideStore-Quelle ein. Danach sieht dein Freund das Update.</p>
          <p>„${esc(notes || "Fehlerbehebungen und Verbesserungen.")}“</p>`
-      + (watch ? `<p><b>Mit Watch-App:</b> Wer normales SideStore nutzt, kann dieses Update nicht installieren.</p>` : ""),
+      + (watch ? `<p class="hint">Mit Watch-App (braucht das Watch-fähige SideStore).</p>` : `<p><b>Ohne Watch-App:</b> Die Uhr-App verschwindet beim Update.</p>`),
     async () => {
       await callRelease({ action: "start", version, notes, test, where: relWhere, keep_watch: watch });
       toast("Release gestartet.");
       // Felder leeren; die Version füllt sich beim nächsten Laden mit dem neuen Vorschlag.
-      $("relVersion").value = ""; $("relNotes").value = ""; $("relTest").checked = false; $("relWatch").checked = false; relEdited = false;
+      $("relVersion").value = ""; $("relNotes").value = ""; $("relTest").checked = false; $("relWatch").checked = true; relEdited = false;
       setTimeout(loadRelease, 4000);
     }, test ? "Test starten" : "Veröffentlichen", "primary");
 }

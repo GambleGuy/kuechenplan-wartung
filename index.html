@@ -459,13 +459,21 @@ async function loadRelease() {
   suggestVersion();
   const runs = rel.runs || [];
   const active = runs.some(r => r.status !== "completed");
-  $("relRuns").innerHTML = runs.length ? `<div class="sub" style="margin:4px 2px 8px">Letzte Läufe</div>` + runs.map(r => {
+  $("relRuns").innerHTML = runs.length ? `<div class="sub" style="margin:4px 2px 8px">Letzte Läufe</div>` + runs.map((r, i) => {
     const [txt, cls] = RUN_STATE[r.status === "completed" ? r.conclusion : r.status] || [r.conclusion || r.status, "badge"];
     const mins = Math.max(1, Math.round((new Date(r.status === "completed" ? r.updated_at : Date.now()) - new Date(r.created_at)) / 60000));
+    // Nur beim neuesten Lauf: woran es lag und „Erneut versuchen“. Scheitert schon die
+    // Eingabeprüfung (z. B. Version gibt es schon), hilft Wiederholen nicht.
+    const failed = i === 0 && r.status === "completed" && r.conclusion && r.conclusion !== "success";
+    const inputs = failed && r.failed_step === "Eingaben prüfen";
+    const why = failed && r.failed_step
+      ? `<div class="sub">Fehler bei „${esc(r.failed_step)}“${inputs ? ". Bitte mit neuer Versionsnummer starten." : ""}</div>` : "";
+    const retry = failed && !inputs && !active
+      ? `<button class="plain" style="margin-top:6px;padding:4px 0" onclick="retryRelease(${Number(r.id)}, this)">↻ Erneut versuchen</button>` : "";
     return `<div class="card run"><div class="row"><div class="main">
         <div class="title">${esc(r.title)}</div>
-        <div class="sub">${fmtDateTime(r.created_at)} · ${mins} Min.</div>
-        <div class="badges"><span class="${cls}">${txt}</span></div>
+        <div class="sub">${fmtDateTime(r.created_at)} · ${mins} Min.${r.attempt > 1 ? ` · Versuch ${Number(r.attempt)}` : ""}</div>
+        <div class="badges"><span class="${cls}">${txt}</span></div>${why}${retry}
       </div><a href="${esc(r.url)}" target="_blank" rel="noopener">Details</a></div></div>`;
   }).join("") : "";
   if (active) {
@@ -474,6 +482,20 @@ async function loadRelease() {
     relTimer = setTimeout(() => { if (tab === "r" && document.visibilityState === "visible") loadRelease(); }, 15000);
   } else {
     $("relStart").textContent = "Release starten";
+  }
+}
+// Fehlgeschlagenen Lauf wiederholen: gleiche Eingaben (Version, Text, Watch, Mac/Cloud).
+async function retryRelease(id, btn) {
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = "Wird neu gestartet …";
+  $("relErr").textContent = "";
+  try {
+    await callRelease({ action: "rerun", id });
+    toast("Release wird erneut versucht.");
+    setTimeout(loadRelease, 3000);
+  } catch (e) {
+    $("relErr").textContent = e.message;
+    btn.disabled = false; btn.textContent = "↻ Erneut versuchen";
   }
 }
 function askRelease() {

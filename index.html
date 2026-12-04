@@ -142,6 +142,12 @@ body.edit-wide .wrap { max-width: 1320px; }
 .step .n { color: var(--muted); font-weight: 600; padding-top: 8px; text-align: right; }
 .step textarea { min-height: 60px; }
 .step .tools { display: flex; flex-direction: column; }
+.ac { position: fixed; z-index: 50; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 4px; font-size: 14px; min-width: 240px; max-width: 420px; }
+.ac-item { padding: 6px 9px; border-radius: 7px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.ac-item.on { background: var(--accent-soft); color: var(--accent); }
+.ac-item .via { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.ac-foot { color: var(--muted); font-size: 11px; padding: 4px 9px 2px; border-top: 1px solid var(--line); margin-top: 3px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { font-size: 13px; padding: 5px 10px; border-radius: 999px; background: var(--line); color: var(--muted); font-weight: 500; }
 .chip.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -620,7 +626,7 @@ function parseAmount(s) {
 function edPayload(r) {
   const tags = String(r._tags || "").split(",").map(t => t.trim()).filter(Boolean);
   const ingredients = r.ingredients.filter(i => (i.name || "").trim()).map(i => {
-    const o = { ...i }; delete o._amount; delete o._food; delete o._foodManual;
+    const o = { ...i }; for (const key of Object.keys(o)) if (key.startsWith("_")) delete o[key];
     o.name = i.name.trim();
     const a = parseAmount(i._amount);
     if (a === null || isNaN(a)) delete o.amount; else o.amount = a;
@@ -667,7 +673,7 @@ async function loadRecipes() {
     if (r.error) throw r.error;
     edRecipes = r.data || []; edFoods = f.data || []; edAliases = a.error ? [] : (a.data || []);
     edCollections = c.error ? [] : (c.data || []);
-    renderFoodList();
+    edFoodById = new Map(edFoods.map(f => [String(f.id).toLowerCase(), f]));
     if (edCur && !edCur._new && !edDirty()) {
       const fresh = edRecipes.find(x => x.id === edCur.id);
       if (fresh) { edSet(fresh); renderEd(); } else { edCur = null; renderEd(); }
@@ -677,10 +683,89 @@ async function loadRecipes() {
   finally { edLoading = false; }
 }
 
-function renderFoodList() {
-  let dl = $("edFoods");
-  if (!dl) { dl = document.createElement("datalist"); dl.id = "edFoods"; document.body.appendChild(dl); }
-  dl.innerHTML = edFoods.map(f => `<option value="${esc(f.name)}">`).join("");
+// --- Lebensmittel-Vorschläge beim Tippen (Name und Lebensmittel-Spalte) ---
+// Quelle: foods + food_aliases des Entwickler-Haushalts. Nur Vorschlag:
+// zugeordnet wird erst mit Enter/Tab oder Klick, nie still.
+let edFoodById = new Map();
+const fold = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").trim();
+// 0 = gleich, 1 = Anfang, 2 = jedes getippte Wort ist ein Wortanfang, 3 = enthalten, 4 = gebeugt, 9 = nein
+function acTier(label, k, kw) {
+  const f = fold(label);
+  if (f === k) return 0;
+  if (f.startsWith(k)) return 1;
+  const words = f.split(/[\s\-(),/]+/).filter(Boolean);
+  if (kw.every(q => words.some(w => w.startsWith(q)))) return 2;
+  if (f.includes(k)) return 3;
+  // Beugung/Mehrzahl: „Zwiebeln“ → Zwiebel, „rote“ → (rot); nie vorausgewählt
+  if (kw.every(q => words.some(w => w.startsWith(q) || (w.length >= 3 && q.startsWith(w) && q.length - w.length <= 2)))) return 4;
+  return 9;
+}
+function foodSuggest(q) {
+  const k = fold(q); if (!k) return [];
+  const kw = k.split(/[\s\-(),/]+/).filter(Boolean);
+  const best = new Map();
+  const put = (food, label, via, t) => {
+    const key = String(food.id).toLowerCase(), cur = best.get(key);
+    if (!cur || t < cur.t) best.set(key, { food, label, via, t });
+  };
+  for (const f of edFoods) { const t = acTier(f.name, k, kw); if (t < 9) put(f, f.name, null, t); }
+  for (const a of edAliases) {
+    const t = acTier(a.alias, k, kw); if (t >= 9) continue;
+    const f = edFoodById.get(String(a.food_id).toLowerCase()); if (f) put(f, a.alias, a.alias, t + 0.5);
+  }
+  const list = [...best.values()];
+  list.sort((a, b) => (a.t - b.t) || ((a.food.is_ready_meal ? 1 : 0) - (b.food.is_ready_meal ? 1 : 0)) ||
+    (a.label.length - b.label.length) || a.label.localeCompare(b.label, "de"));
+  return list.slice(0, 8);
+}
+
+let ac = null;   // { el, n, kind: "name" | "food", items, sel }
+function acBox() {
+  let b = $("acBox");
+  if (!b) { b = document.createElement("div"); b.id = "acBox"; b.className = "ac hidden"; document.body.appendChild(b); }
+  return b;
+}
+function acOpen(el, n, kind) {
+  const items = foodSuggest(el.value);
+  if (!items.length) { acClose(); return; }
+  // Im Namen nur vorauswählen, wenn der Anfang passt – sonst überschreibt Enter keinen frei getippten Namen.
+  const sel = kind === "food" || items[0].t <= 2 ? 0 : -1;
+  ac = { el, n, kind, items, sel };
+  acRender();
+}
+function acRender() {
+  const b = acBox();
+  if (!ac) { b.classList.add("hidden"); return; }
+  b.innerHTML = ac.items.map((it, i) => `<div class="ac-item${i === ac.sel ? " on" : ""}" data-i="${i}">
+      <span>${esc(it.via ? it.via : it.food.name)}</span>
+      ${it.via ? `<span class="via">→ ${esc(it.food.name)}</span>` : it.food.is_ready_meal ? `<span class="via">Fertiggericht</span>` : ""}</div>`).join("")
+    + `<div class="ac-foot">↑↓ wählen · Enter/Tab übernehmen · Esc schließen</div>`;
+  b.querySelectorAll(".ac-item").forEach(d => d.addEventListener("mousedown", (e) => {
+    e.preventDefault(); ac.sel = +d.dataset.i; acPick();
+  }));
+  b.classList.remove("hidden");
+  acPlace();
+}
+function acPlace() {
+  if (!ac) return;
+  const r = ac.el.getBoundingClientRect(), b = acBox();
+  b.style.left = r.left + "px"; b.style.top = (r.bottom + 3) + "px"; b.style.minWidth = Math.max(240, r.width) + "px";
+}
+function acClose() { ac = null; acBox().classList.add("hidden"); }
+window.addEventListener("scroll", acPlace, true);
+window.addEventListener("resize", acPlace);
+
+// Übernimmt den markierten Vorschlag. Im Namen wird der Name ergänzt (zum gewählten
+// Lebensmittel- oder Aliasnamen), in der Lebensmittel-Spalte bleibt der Name, wie er ist.
+function acPick() {
+  if (!ac || ac.sel < 0) return false;
+  const it = ac.items[ac.sel], { el, n, kind } = ac;
+  const ing = edCur.ingredients[n];
+  ing.foodId = String(it.food.id).toUpperCase(); ing._food = it.food.name; ing._foodManual = true;
+  if (kind === "name") { ing.name = it.label; ing._picked = it.label; el.value = it.label; }
+  acClose();
+  edRefreshFoodCell(n);
+  return true;
 }
 
 function renderEdList() {
@@ -768,7 +853,7 @@ function renderEd() {
         <th style="width:130px">Abschnitt</th><th style="width:200px">Lebensmittel</th><th title="optional">opt.</th><th></th></tr></thead>
         <tbody id="edIng"></tbody></table>
       <div style="margin-top:6px"><button class="mini" onclick="edAddIng(edCur.ingredients.length)">+ Zutat</button></div>
-      <p class="hint">Enter in einer Zeile legt darunter eine neue an. Neue oder umbenannte Zutaten werden nur zugeordnet, wenn genau ein Lebensmittel gleich heißt; gelb umrandet = noch offen, die App kann sie später zuordnen.</p>
+      <p class="hint">Enter in einer Zeile legt darunter eine neue an. Beim Tippen von Name oder Lebensmittel erscheinen passende Lebensmittel (auch Aliase): ↑↓ wählen, Enter/Tab übernimmt und ordnet zu, Esc schließt. Ohne Auswahl wird nur zugeordnet, wenn genau ein Lebensmittel gleich heißt; gelb umrandet = noch offen.</p>
       <label>Zubereitung</label>
       <div id="edSteps"></div>
       <button class="mini" onclick="edAddStep(edCur.steps.length)">+ Schritt</button>
@@ -789,15 +874,16 @@ function edMark() {
 }
 
 function renderIng(focus) {
+  acClose();
   const rows = edCur.ingredients;
   $("edIng").innerHTML = rows.map((i, n) => `
     <tr class="${i.name && !i.foodId ? "nofood" : ""}">
       <td style="white-space:nowrap"><button class="mini" title="nach oben" onclick="edMoveIng(${n},-1)">↑</button><button class="mini" title="nach unten" onclick="edMoveIng(${n},1)">↓</button></td>
       <td><input data-n="${n}" data-k="_amount" value="${esc(i._amount)}" inputmode="decimal"></td>
       <td><input data-n="${n}" data-k="unit" value="${esc(i.unit || "")}"></td>
-      <td><input data-n="${n}" data-k="name" value="${esc(i.name || "")}"></td>
+      <td><input data-n="${n}" data-k="name" value="${esc(i.name || "")}" autocomplete="off"></td>
       <td><input data-n="${n}" data-k="group" value="${esc(i.group || "")}" placeholder="–"></td>
-      <td class="food"><input data-n="${n}" data-k="_food" value="${esc(i._food)}" list="edFoods" placeholder="nicht zugeordnet"></td>
+      <td class="food"><input data-n="${n}" data-k="_food" value="${esc(i._food)}" placeholder="nicht zugeordnet" autocomplete="off"></td>
       <td style="text-align:center"><input type="checkbox" data-n="${n}" data-k="optional"${i.optional ? " checked" : ""}></td>
       <td><button class="mini del" title="Zutat entfernen" aria-label="Zutat entfernen" onclick="edDelIng(${n})">✕</button></td>
     </tr>`).join("");
@@ -807,17 +893,23 @@ function renderIng(focus) {
       const ing = edCur.ingredients[n];
       if (k === "optional") ing.optional = el.checked;
       else ing[k] = el.value;
+      if (k === "name" || k === "_food") acOpen(el, n, k === "name" ? "name" : "food");
       edMark();
     });
+    if (k === "name" || k === "_food") el.addEventListener("blur", () => { if (ac && ac.el === el) acClose(); });
     if (k === "name") el.addEventListener("change", () => {
       // Umbenannt: Zuordnung neu, aber nur eindeutig
-      const ing = edCur.ingredients[n], f = guessFood(ing.name);
+      const ing = edCur.ingredients[n];
+      if (ing._picked && ing._picked === ing.name) return;   // gerade aus den Vorschlägen gewählt
+      delete ing._picked;
+      const f = guessFood(ing.name);
       if (f) { ing.foodId = f.id.toUpperCase(); ing._food = f.name; }
       else if (!ing._foodManual) { delete ing.foodId; ing._food = ""; }
       edRefreshFoodCell(n);
     });
     if (k === "_food") el.addEventListener("change", () => {
       const ing = edCur.ingredients[n], v = el.value.trim();
+      if (v && ing.foodId && v === ing._food) return;   // schon so zugeordnet (z. B. aus den Vorschlägen)
       if (!v) { delete ing.foodId; ing._food = ""; ing._foodManual = false; }
       else {
         const f = edFoods.find(x => x.name === v) || edFoods.find(x => normKey(x.name) === normKey(v));
@@ -827,7 +919,23 @@ function renderIng(focus) {
       edRefreshFoodCell(n);
     });
     if (el.type !== "checkbox") el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); el.dispatchEvent(new Event("change")); edAddIng(n + 1); }
+      if (e.isComposing) return;
+      if (ac && ac.el === el) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const max = ac.items.length - 1;
+          ac.sel = e.key === "ArrowDown" ? Math.min(ac.sel + 1, max) : Math.max(ac.sel - 1, -1);
+          acRender(); return;
+        }
+        if (e.key === "Escape") { e.preventDefault(); acClose(); return; }
+        if (e.key === "Tab" && !e.shiftKey && ac.sel >= 0) { acPick(); return; }   // Fokus wandert normal weiter
+        if (e.key === "Enter" && ac.sel >= 0) {
+          e.preventDefault(); acPick();
+          if (k === "name") edAddIng(n + 1);   // schnell weiter: nächste Zutat
+          return;
+        }
+      }
+      if (e.key === "Enter") { e.preventDefault(); el.dispatchEvent(new Event("change")); edAddIng(n + 1); }
     });
   });
   if (focus !== undefined) {

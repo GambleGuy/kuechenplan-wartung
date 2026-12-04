@@ -104,6 +104,45 @@ textarea { resize: vertical; min-height: 84px; }
 .hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
 .hint ol { margin: 6px 0 0; padding-left: 20px; }
 .hidden { display: none !important; }
+/* Rezepte bearbeiten: nur auf breitem Bildschirm (Mac/PC), auf dem iPhone unsichtbar */
+.wideonly { display: none !important; }
+@media (min-width: 900px) { .wideonly { display: block !important; } }
+body.edit-wide .wrap { max-width: 1320px; }
+.ed { display: grid; grid-template-columns: 290px 1fr; gap: 16px; align-items: start; }
+.ed-list { position: sticky; top: 12px; max-height: calc(100vh - 24px); display: flex; flex-direction: column; padding: 10px; }
+.ed-list input { padding: 9px 11px; margin-bottom: 8px; }
+.ed-items { overflow-y: auto; flex: 1; }
+.ed-item { display: block; width: 100%; text-align: left; background: transparent; color: var(--text); font-weight: 400;
+  padding: 7px 9px; border-radius: 8px; font-size: 14px; }
+.ed-item:hover { background: var(--bg); }
+.ed-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.ed-item small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.ed-form label { margin: 14px 0 5px; }
+.ed-form input, .ed-form textarea, .ed-form select { padding: 8px 10px; font-size: 15px; }
+.ed-form select { font: inherit; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); width: 100%; }
+.ed-top { display: grid; grid-template-columns: 1fr 110px 140px; gap: 10px; }
+.ed-top2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ed-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; background: var(--card);
+  padding: 10px 0; margin: -14px 0 4px; border-bottom: 1px solid var(--line); }
+.ed-bar .title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-dirty { color: var(--warn); font-size: 13px; font-weight: 600; }
+.ing { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ing th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 0 4px 4px; }
+.ing td { padding: 2px 3px; vertical-align: middle; }
+.ing input { padding: 6px 8px; font-size: 14px; border-radius: 7px; }
+.ing input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.ing .nofood td.food input { border-color: var(--warn); }
+.mini { background: transparent; color: var(--muted); padding: 4px 6px; font-weight: 400; font-size: 14px; border-radius: 6px; }
+.mini:hover { background: var(--bg); color: var(--text); }
+.mini.del:hover { color: var(--danger); }
+.step { display: grid; grid-template-columns: 26px 1fr auto; gap: 6px; align-items: start; margin-bottom: 6px; }
+.step .n { color: var(--muted); font-weight: 600; padding-top: 8px; text-align: right; }
+.step textarea { min-height: 60px; }
+.step .tools { display: flex; flex-direction: column; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 13px; padding: 5px 10px; border-radius: 999px; background: var(--line); color: var(--muted); font-weight: 500; }
+.chip.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
 </style>
 </head>
 <body>
@@ -146,6 +185,7 @@ textarea { resize: vertical; min-height: 84px; }
       <button id="tabH" class="on" onclick="showTab('h')">Haushalte</button>
       <button id="tabU" onclick="showTab('u')">Nutzer</button>
       <button id="tabR" onclick="showTab('r')">Release</button>
+      <button id="tabE" class="wideonly" onclick="showTab('e')" title="Nur auf breitem Bildschirm sichtbar">Rezepte</button>
     </div>
     <div id="listH"></div>
     <div id="listU" class="hidden"></div>
@@ -169,6 +209,15 @@ textarea { resize: vertical; min-height: 84px; }
         <div class="err" id="relErr"></div>
       </div>
       <div id="relRuns"></div>
+    </div>
+    <div id="listE" class="hidden">
+      <div class="ed">
+        <div class="card ed-list">
+          <input id="edSearch" type="search" placeholder="Rezept oder Zutat suchen" autocomplete="off" oninput="renderEdList()">
+          <div class="ed-items" id="edItems"><div class="empty">Lade Rezepte …</div></div>
+        </div>
+        <div class="card" id="edPane"><div class="empty">Links ein Rezept wählen.</div></div>
+      </div>
     </div>
   </section>
 </div>
@@ -236,15 +285,19 @@ async function signOut() { await sb.auth.signOut(); me = null; show("login"); }
 
 let tab = "h";
 function showTab(t) {
+  if (tab === "e" && t !== "e" && edDirty()) { askDiscard(() => { edCur = null; showTab(t); }); return; }
   tab = t;
-  for (const [k, b, l] of [["h", "tabH", "listH"], ["u", "tabU", "listU"], ["r", "tabR", "listR"]]) {
+  for (const [k, b, l] of [["h", "tabH", "listH"], ["u", "tabU", "listU"], ["r", "tabR", "listR"], ["e", "tabE", "listE"]]) {
     $(b).classList.toggle("on", t === k); $(l).classList.toggle("hidden", t !== k);
   }
+  document.body.classList.toggle("edit-wide", t === "e");
   if (t === "r") loadRelease();
+  if (t === "e") loadRecipes();
 }
 
 async function loadAll() {
   if (tab === "r") loadRelease();
+  if (tab === "e") loadRecipes();
   $("reloadBtn").disabled = true;
   const [h, u, pl] = await Promise.all([sb.rpc("dev_list_households"), sb.rpc("dev_list_users"),
     sb.from("household_purge_log").select("*").eq("dry_run", false).order("run_at", { ascending: false }).limit(5)]);
@@ -523,6 +576,327 @@ function askRelease() {
       $("relVersion").value = ""; $("relNotes").value = ""; $("relTest").checked = false; $("relWatch").checked = true; relEdited = false;
       setTimeout(loadRelease, 4000);
     }, test ? "Test starten" : "Veröffentlichen", "primary");
+}
+
+// --- Rezepte bearbeiten (nur breiter Bildschirm) ---
+// Schreibt direkt in die Tabelle recipes des Entwickler-Haushalts. Das ist
+// dieselbe Berechtigung wie in der App (RLS: Mitglied des Haushalts), es
+// braucht dafür weder eine Migration noch die Edge Function.
+// Unbekannte Felder einer Zutat (id, foodId …) bleiben beim Speichern erhalten.
+const EDIT_COLS = "id,title,servings,source_url,rating,tags,collection_ids,notes,ingredients,steps";
+let edHid = null, edRecipes = [], edFoods = [], edAliases = [], edCollections = [];
+let edCur = null;      // Arbeitskopie des offenen Rezepts
+let edOrig = null;     // Inhalt beim Öffnen, als JSON (für „ungesichert“)
+let edBase = null;     // Datenbankzeile beim Öffnen, als JSON (Konfliktprüfung)
+let edLoading = false;
+
+const wideMq = window.matchMedia("(min-width: 900px)");
+wideMq.addEventListener("change", () => { if (!wideMq.matches && tab === "e" && !edDirty()) showTab("h"); });
+
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+  (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16))).toUpperCase();
+const normKey = (s) => String(s || "").trim().toLowerCase();
+const sameId = (a, b) => a && b && String(a).toLowerCase() === String(b).toLowerCase();
+
+function fmtAmount(a) {
+  if (a === null || a === undefined || a === "") return "";
+  return String(Math.round(Number(a) * 1000) / 1000).replace(".", ",");
+}
+function parseAmount(s) {
+  s = String(s || "").trim().replace(",", ".");
+  if (!s) return null;
+  const frac = { "½": .5, "¼": .25, "¾": .75, "⅓": 1/3, "⅔": 2/3 };
+  if (frac[s] !== undefined) return frac[s];
+  let m = s.match(/^(\d+)\s+(\d+)\/(\d+)$/); if (m) return +m[1] + m[2] / m[3];
+  m = s.match(/^(\d+)\/(\d+)$/); if (m) return m[1] / m[2];
+  const n = Number(s); return isFinite(n) ? n : NaN;
+}
+
+// Inhalt, wie er gespeichert würde (für Vergleich und Speichern).
+function edPayload(r) {
+  const tags = String(r._tags || "").split(",").map(t => t.trim()).filter(Boolean);
+  const ingredients = r.ingredients.filter(i => (i.name || "").trim()).map(i => {
+    const o = { ...i }; delete o._amount; delete o._food; delete o._foodManual;
+    o.name = i.name.trim();
+    const a = parseAmount(i._amount);
+    if (a === null || isNaN(a)) delete o.amount; else o.amount = a;
+    if ((o.unit || "").trim()) o.unit = o.unit.trim(); else delete o.unit;
+    if ((o.group || "").trim()) o.group = o.group.trim(); else delete o.group;
+    if (o.optional) o.optional = true; else delete o.optional;
+    if (!o.foodId) delete o.foodId;
+    return o;
+  });
+  return {
+    title: (r.title || "").trim(),
+    servings: Math.max(1, parseInt(r.servings, 10) || 1),
+    source_url: (r.source_url || "").trim() || null,
+    rating: r.rating ? Number(r.rating) : null,
+    tags,                                   // leer als [], damit Löschen ankommt
+    collection_ids: r.collection_ids || [],
+    notes: (r.notes || "").trim() ? r.notes.replace(/\s+$/, "") : null,
+    ingredients,
+    steps: r.steps.map(s => s.trim()).filter(Boolean),
+  };
+}
+function edDirty() { return !!edCur && JSON.stringify(edPayload(edCur)) !== edOrig; }
+
+window.addEventListener("beforeunload", (e) => { if (edDirty()) { e.preventDefault(); e.returnValue = ""; } });
+document.addEventListener("keydown", (e) => {
+  if (tab === "e" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); edSave(); }
+});
+
+async function loadRecipes() {
+  if (edLoading) return; edLoading = true;
+  try {
+    if (!edHid) {
+      const { data, error } = await sb.rpc("developer_household_id");
+      if (error) throw error; edHid = data;
+    }
+    const [r, f, a, c] = await Promise.all([
+      sb.from("recipes").select(EDIT_COLS).eq("household_id", edHid).order("title"),
+      sb.from("foods").select("id,name,is_ready_meal").eq("household_id", edHid).order("name"),
+      sb.from("food_aliases").select("alias,food_id").eq("household_id", edHid),
+      sb.from("collections").select("id,name").eq("household_id", edHid).order("name"),
+    ]);
+    if (r.error) throw r.error;
+    edRecipes = r.data || []; edFoods = f.data || []; edAliases = a.error ? [] : (a.data || []);
+    edCollections = c.error ? [] : (c.data || []);
+    renderFoodList();
+    if (edCur && !edDirty()) {
+      const fresh = edRecipes.find(x => x.id === edCur.id);
+      if (fresh) { edSet(fresh); renderEd(); } else { edCur = null; renderEd(); }
+    }
+    renderEdList();
+  } catch (e) { toast("Rezepte laden fehlgeschlagen: " + (e.message || e)); }
+  finally { edLoading = false; }
+}
+
+function renderFoodList() {
+  let dl = $("edFoods");
+  if (!dl) { dl = document.createElement("datalist"); dl.id = "edFoods"; document.body.appendChild(dl); }
+  dl.innerHTML = edFoods.map(f => `<option value="${esc(f.name)}">`).join("");
+}
+
+function renderEdList() {
+  const q = normKey($("edSearch").value);
+  const list = edRecipes.filter(r => !q || normKey(r.title).includes(q) ||
+    (r.ingredients || []).some(i => normKey(i.name).includes(q)));
+  $("edItems").innerHTML = list.length ? list.map(r => `
+    <button class="ed-item${edCur && edCur.id === r.id ? " on" : ""}" onclick="edOpen('${r.id}')">${esc(r.title)}
+      <small>${(r.ingredients || []).length} Zutaten · ${(r.steps || []).length} Schritte</small></button>`).join("")
+    : `<div class="empty">${edRecipes.length ? "Nichts gefunden." : "Keine Rezepte."}</div>`;
+}
+
+function askDiscard(then) {
+  openModal("Änderungen verwerfen?", "<p>Das offene Rezept hat ungesicherte Änderungen.</p>",
+    async () => { then(); }, "Verwerfen");
+}
+
+function edOpen(id) {
+  if (edCur && edCur.id === id) return;
+  if (edDirty()) { askDiscard(() => { edCur = null; edOpen(id); }); return; }
+  const r = edRecipes.find(x => x.id === id); if (!r) return;
+  edSet(r);
+  renderEdList(); renderEd();
+}
+function edSet(r) { edCur = edWork(r); edOrig = JSON.stringify(edPayload(edCur)); edBase = JSON.stringify(r); }
+// Arbeitskopie: Mengen als Text, Lebensmittel als Name.
+function edWork(r) {
+  const c = JSON.parse(JSON.stringify(r));
+  c.ingredients = (c.ingredients || []).map(i => ({ ...i, _amount: fmtAmount(i.amount), _food: foodName(i.foodId) }));
+  c.steps = c.steps || [];
+  c._tags = (c.tags || []).join(", ");
+  c.collection_ids = c.collection_ids || [];
+  return c;
+}
+function foodName(id) { const f = id && edFoods.find(x => sameId(x.id, id)); return f ? f.name : ""; }
+
+// Nie raten: nur genau ein gleichnamiges Lebensmittel oder eine gemerkte Zuordnung.
+function guessFood(name) {
+  const k = normKey(name); if (!k) return null;
+  const hits = edFoods.filter(f => normKey(f.name) === k);
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) return null;
+  const al = edAliases.filter(a => normKey(a.alias) === k);
+  if (al.length === 1) return edFoods.find(f => sameId(f.id, al[0].food_id)) || null;
+  return null;
+}
+
+function renderEd() {
+  const r = edCur;
+  if (!r) { $("edPane").innerHTML = `<div class="empty">Links ein Rezept wählen.</div>`; return; }
+  const stars = [0,1,2,3,4,5].map(n => `<option value="${n}"${(r.rating || 0) === n ? " selected" : ""}>${n ? "★".repeat(n) : "keine"}</option>`).join("");
+  $("edPane").innerHTML = `
+    <div class="ed-bar">
+      <div class="title" id="edBarTitle">${esc(r.title)}</div>
+      <span class="ed-dirty hidden" id="edDirtyMark">ungesichert</span>
+      <button class="plain" onclick="edRevert()">Verwerfen</button>
+      <button class="primary" id="edSaveBtn" onclick="edSave()" title="⌘S / Strg+S">Sichern</button>
+    </div>
+    <div class="ed-form">
+      <div class="ed-top">
+        <div><label>Titel</label><input data-f="title" value="${esc(r.title)}"></div>
+        <div><label>Portionen</label><input data-f="servings" type="number" min="1" value="${esc(r.servings)}"></div>
+        <div><label>Bewertung</label><select data-f="rating">${stars}</select></div>
+      </div>
+      <div class="ed-top2">
+        <div><label>Quelle (Link)</label><input data-f="source_url" value="${esc(r.source_url || "")}" placeholder="https://…"></div>
+        <div><label>Tags (mit Komma getrennt)</label><input data-f="_tags" value="${esc(r._tags)}" placeholder="schnell, vegan"></div>
+      </div>
+      ${edCollections.length ? `<label>Sammlungen</label><div class="chips">${edCollections.map(c =>
+        `<button class="chip${r.collection_ids.some(x => sameId(x, c.id)) ? " on" : ""}" onclick="edToggleColl('${c.id}')">${esc(c.name)}</button>`).join("")}</div>` : ""}
+      <label>Zutaten</label>
+      <table class="ing"><thead><tr><th></th><th style="width:80px">Menge</th><th style="width:80px">Einheit</th><th>Name</th>
+        <th style="width:130px">Abschnitt</th><th style="width:200px">Lebensmittel</th><th title="optional">opt.</th><th></th></tr></thead>
+        <tbody id="edIng"></tbody></table>
+      <div style="margin-top:6px"><button class="mini" onclick="edAddIng(edCur.ingredients.length)">+ Zutat</button></div>
+      <p class="hint">Enter in einer Zeile legt darunter eine neue an. Neue oder umbenannte Zutaten werden nur zugeordnet, wenn genau ein Lebensmittel gleich heißt; gelb umrandet = noch offen, die App kann sie später zuordnen.</p>
+      <label>Zubereitung</label>
+      <div id="edSteps"></div>
+      <button class="mini" onclick="edAddStep(edCur.steps.length)">+ Schritt</button>
+      <label>Notizen</label>
+      <textarea data-f="notes" rows="4">${esc(r.notes || "")}</textarea>
+    </div>`;
+  $("edPane").querySelectorAll("[data-f]").forEach(el => el.addEventListener("input", () => {
+    r[el.dataset.f] = el.value;
+    if (el.dataset.f === "title") $("edBarTitle").textContent = el.value;
+    edMark();
+  }));
+  renderIng(); renderSteps(); edMark();
+}
+
+function edMark() {
+  const d = edDirty();
+  const m = $("edDirtyMark"); if (m) m.classList.toggle("hidden", !d);
+}
+
+function renderIng(focus) {
+  const rows = edCur.ingredients;
+  $("edIng").innerHTML = rows.map((i, n) => `
+    <tr class="${i.name && !i.foodId ? "nofood" : ""}">
+      <td style="white-space:nowrap"><button class="mini" title="nach oben" onclick="edMoveIng(${n},-1)">↑</button><button class="mini" title="nach unten" onclick="edMoveIng(${n},1)">↓</button></td>
+      <td><input data-n="${n}" data-k="_amount" value="${esc(i._amount)}" inputmode="decimal"></td>
+      <td><input data-n="${n}" data-k="unit" value="${esc(i.unit || "")}"></td>
+      <td><input data-n="${n}" data-k="name" value="${esc(i.name || "")}"></td>
+      <td><input data-n="${n}" data-k="group" value="${esc(i.group || "")}" placeholder="–"></td>
+      <td class="food"><input data-n="${n}" data-k="_food" value="${esc(i._food)}" list="edFoods" placeholder="nicht zugeordnet"></td>
+      <td style="text-align:center"><input type="checkbox" data-n="${n}" data-k="optional"${i.optional ? " checked" : ""}></td>
+      <td><button class="mini del" title="Zutat entfernen" aria-label="Zutat entfernen" onclick="edDelIng(${n})">✕</button></td>
+    </tr>`).join("");
+  $("edIng").querySelectorAll("input").forEach(el => {
+    const n = +el.dataset.n, k = el.dataset.k;
+    el.addEventListener(el.type === "checkbox" ? "change" : "input", () => {
+      const ing = edCur.ingredients[n];
+      if (k === "optional") ing.optional = el.checked;
+      else ing[k] = el.value;
+      edMark();
+    });
+    if (k === "name") el.addEventListener("change", () => {
+      // Umbenannt: Zuordnung neu, aber nur eindeutig
+      const ing = edCur.ingredients[n], f = guessFood(ing.name);
+      if (f) { ing.foodId = f.id.toUpperCase(); ing._food = f.name; }
+      else if (!ing._foodManual) { delete ing.foodId; ing._food = ""; }
+      edRefreshFoodCell(n);
+    });
+    if (k === "_food") el.addEventListener("change", () => {
+      const ing = edCur.ingredients[n], v = el.value.trim();
+      if (!v) { delete ing.foodId; ing._food = ""; ing._foodManual = false; }
+      else {
+        const f = edFoods.find(x => x.name === v) || edFoods.find(x => normKey(x.name) === normKey(v));
+        if (f) { ing.foodId = f.id.toUpperCase(); ing._food = f.name; ing._foodManual = true; }
+        else { toast("Kein Lebensmittel „" + v + "“ – bitte aus der Liste wählen."); ing._food = foodName(ing.foodId); }
+      }
+      edRefreshFoodCell(n);
+    });
+    if (el.type !== "checkbox") el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); el.dispatchEvent(new Event("change")); edAddIng(n + 1); }
+    });
+  });
+  if (focus !== undefined) {
+    const el = $("edIng").querySelector(`input[data-n="${focus}"][data-k="_amount"]`); if (el) el.focus();
+  }
+}
+function edRefreshFoodCell(n) {
+  const ing = edCur.ingredients[n];
+  const el = $("edIng").querySelector(`input[data-n="${n}"][data-k="_food"]`); if (el) el.value = ing._food || "";
+  const tr = el && el.closest("tr"); if (tr) tr.classList.toggle("nofood", !!ing.name && !ing.foodId);
+  edMark();
+}
+function edAddIng(at) {
+  const prev = edCur.ingredients[at - 1];
+  const ing = { id: newId(), name: "", _amount: "", _food: "" };
+  if (prev && prev.group) ing.group = prev.group;   // im selben Abschnitt weiter
+  edCur.ingredients.splice(at, 0, ing);
+  renderIng(at); edMark();
+}
+function edDelIng(n) { edCur.ingredients.splice(n, 1); renderIng(); edMark(); }
+function edMoveIng(n, d) {
+  const a = edCur.ingredients, m = n + d; if (m < 0 || m >= a.length) return;
+  [a[n], a[m]] = [a[m], a[n]]; renderIng(); edMark();
+}
+
+function renderSteps(focus) {
+  $("edSteps").innerHTML = edCur.steps.map((s, n) => `
+    <div class="step"><div class="n">${n + 1}.</div>
+      <textarea data-s="${n}" rows="3">${esc(s)}</textarea>
+      <div class="tools"><button class="mini" title="nach oben" onclick="edMoveStep(${n},-1)">↑</button>
+        <button class="mini" title="nach unten" onclick="edMoveStep(${n},1)">↓</button>
+        <button class="mini del" title="Schritt entfernen" aria-label="Schritt entfernen" onclick="edDelStep(${n})">✕</button></div>
+    </div>`).join("") || `<p class="hint" style="margin:0 0 6px">Noch keine Schritte.</p>`;
+  $("edSteps").querySelectorAll("textarea").forEach(el => {
+    const fit = () => { el.style.height = "auto"; el.style.height = (el.scrollHeight + 2) + "px"; };
+    fit();
+    el.addEventListener("input", () => { edCur.steps[+el.dataset.s] = el.value; fit(); edMark(); });
+  });
+  if (focus !== undefined) { const el = $("edSteps").querySelector(`textarea[data-s="${focus}"]`); if (el) el.focus(); }
+}
+function edAddStep(at) { edCur.steps.splice(at, 0, ""); renderSteps(at); edMark(); }
+function edDelStep(n) { edCur.steps.splice(n, 1); renderSteps(); edMark(); }
+function edMoveStep(n, d) {
+  const a = edCur.steps, m = n + d; if (m < 0 || m >= a.length) return;
+  [a[n], a[m]] = [a[m], a[n]]; renderSteps(); edMark();
+}
+function edToggleColl(id) {
+  const c = edCur.collection_ids, i = c.findIndex(x => sameId(x, id));
+  if (i >= 0) c.splice(i, 1); else c.push(id);
+  renderEd();
+}
+function edRevert() {
+  if (!edCur) return;
+  const r = edRecipes.find(x => x.id === edCur.id); if (!r) return;
+  edSet(r); renderEd();
+}
+
+let edSaving = false;
+async function edSave(force = false) {
+  if (!edCur || edSaving) return;
+  const p = edPayload(edCur);
+  if (!p.title) { toast("Der Titel darf nicht leer sein."); return; }
+  const bad = edCur.ingredients.find(i => (i.name || "").trim() && isNaN(parseAmount(i._amount)));
+  if (bad) { toast(`Menge bei „${bad.name}“ ist keine Zahl.`); return; }
+  if (!edDirty()) { toast("Nichts geändert."); return; }
+  edSaving = true; $("edSaveBtn").disabled = true;
+  try {
+    // Wurde das Rezept inzwischen in der App geändert? Dann nicht still überschreiben.
+    if (!force) {
+      const { data: now, error } = await sb.from("recipes").select(EDIT_COLS).eq("id", edCur.id).single();
+      if (error) throw error;
+      if (JSON.stringify(now) !== edBase) {
+        openModal("In der App geändert",
+          "<p>Das Rezept wurde seit dem Öffnen woanders geändert. Deine Fassung würde diese Änderungen überschreiben.</p>",
+          async () => { edSaving = false; await edSave(true); }, "Trotzdem sichern", "primary");
+        return;
+      }
+    }
+    const { data, error } = await sb.from("recipes").update({ ...p, updated_at: new Date().toISOString() })
+      .eq("id", edCur.id).select(EDIT_COLS).single();
+    if (error) throw error;
+    const k = edRecipes.findIndex(x => x.id === data.id); if (k >= 0) edRecipes[k] = data;
+    edSet(data);
+    renderEd(); renderEdList();
+    toast("Gesichert. In der App erscheint es nach dem Aktualisieren.");
+  } catch (e) { toast("Sichern fehlgeschlagen: " + (e.message || e)); }
+  finally { edSaving = false; const b = $("edSaveBtn"); if (b) b.disabled = false; }
 }
 
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") show("login"); });

@@ -597,7 +597,7 @@ async function loadRelease() {
       : r.status === "completed" ? `<div class="notes none">Kein Changelog gespeichert</div>` : "";
     return `<div class="card run"><div class="row"><div class="main">
         <div class="title">${esc(r.title)}</div>
-        <div class="sub">${fmtDateTime(r.created_at)} · ${mins} Min.${r.attempt > 1 ? ` · Versuch ${Number(r.attempt)}` : ""}</div>
+        <div class="sub">${fmtDateTime(r.created_at)} · ${mins} Min.${r.attempt > 1 ? ` · Versuch ${Number(r.attempt)}` : ""} · <a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:inherit" title="Lauf-ID auf GitHub, zum Nachfragen nennen">ID ${Number(r.id)}</a></div>
         <div class="badges"><span class="${cls}">${txt}</span></div>${why}${notes}${retry}
       </div><a href="${esc(r.url)}" target="_blank" rel="noopener">Details</a></div></div>`;
   }).join("") : "";

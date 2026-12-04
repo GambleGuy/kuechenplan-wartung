@@ -111,6 +111,9 @@ body.edit-wide .wrap { max-width: 1320px; }
 .ed { display: grid; grid-template-columns: 290px 1fr; gap: 16px; align-items: start; }
 .ed-list { position: sticky; top: 12px; max-height: calc(100vh - 24px); display: flex; flex-direction: column; padding: 10px; }
 .ed-list input { padding: 9px 11px; margin-bottom: 8px; }
+.ed-list .ed-new { width: 100%; margin-bottom: 8px; }
+.ed-gone { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+.ed-gone li { margin: 3px 0; }
 .ed-items { overflow-y: auto; flex: 1; }
 .ed-item { display: block; width: 100%; text-align: left; background: transparent; color: var(--text); font-weight: 400;
   padding: 7px 9px; border-radius: 8px; font-size: 14px; }
@@ -213,6 +216,7 @@ body.edit-wide .wrap { max-width: 1320px; }
     <div id="listE" class="hidden">
       <div class="ed">
         <div class="card ed-list">
+          <button class="primary ed-new" onclick="edNew()" title="⌥N / Alt+N">+ Neues Rezept</button>
           <input id="edSearch" type="search" placeholder="Rezept oder Zutat suchen" autocomplete="off" oninput="renderEdList()">
           <div class="ed-items" id="edItems"><div class="empty">Lade Rezepte …</div></div>
         </div>
@@ -643,6 +647,8 @@ function edDirty() { return !!edCur && JSON.stringify(edPayload(edCur)) !== edOr
 window.addEventListener("beforeunload", (e) => { if (edDirty()) { e.preventDefault(); e.returnValue = ""; } });
 document.addEventListener("keydown", (e) => {
   if (tab === "e" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); edSave(); }
+  // ⌘N gehört dem Browser (neues Fenster), deshalb ⌥N / Alt+N; e.code, weil ⌥N am Mac „˜“ tippt.
+  if (tab === "e" && e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyN" && $("modal").classList.contains("hidden")) { e.preventDefault(); edNew(); }
 });
 
 async function loadRecipes() {
@@ -662,7 +668,7 @@ async function loadRecipes() {
     edRecipes = r.data || []; edFoods = f.data || []; edAliases = a.error ? [] : (a.data || []);
     edCollections = c.error ? [] : (c.data || []);
     renderFoodList();
-    if (edCur && !edDirty()) {
+    if (edCur && !edCur._new && !edDirty()) {
       const fresh = edRecipes.find(x => x.id === edCur.id);
       if (fresh) { edSet(fresh); renderEd(); } else { edCur = null; renderEd(); }
     }
@@ -699,6 +705,17 @@ function edOpen(id) {
   edSet(r);
   renderEdList(); renderEd();
 }
+// Neues Rezept: leeres Formular, gleiche Ansicht wie beim Bearbeiten.
+function edNew() {
+  if (edCur && edCur._new && !edDirty()) { $("edPane").querySelector('[data-f="title"]')?.focus(); return; }
+  if (edDirty()) { askDiscard(() => { edCur = null; edNew(); }); return; }
+  edCur = edWork({ id: null, title: "", servings: 2, source_url: null, rating: null, tags: [], collection_ids: [],
+    notes: null, ingredients: [{ id: newId(), name: "" }], steps: [""] });
+  edCur._new = true;
+  edOrig = JSON.stringify(edPayload(edCur)); edBase = null;
+  renderEdList(); renderEd();
+  $("edPane").querySelector('[data-f="title"]')?.focus();
+}
 function edSet(r) { edCur = edWork(r); edOrig = JSON.stringify(edPayload(edCur)); edBase = JSON.stringify(r); }
 // Arbeitskopie: Mengen als Text, Lebensmittel als Name.
 function edWork(r) {
@@ -724,14 +741,15 @@ function guessFood(name) {
 
 function renderEd() {
   const r = edCur;
-  if (!r) { $("edPane").innerHTML = `<div class="empty">Links ein Rezept wählen.</div>`; return; }
+  if (!r) { $("edPane").innerHTML = `<div class="empty">Links ein Rezept wählen oder ein neues anlegen.</div>`; return; }
   const stars = [0,1,2,3,4,5].map(n => `<option value="${n}"${(r.rating || 0) === n ? " selected" : ""}>${n ? "★".repeat(n) : "keine"}</option>`).join("");
   $("edPane").innerHTML = `
     <div class="ed-bar">
-      <div class="title" id="edBarTitle">${esc(r.title)}</div>
-      <span class="ed-dirty hidden" id="edDirtyMark">ungesichert</span>
+      <div class="title" id="edBarTitle">${esc(r.title || (r._new ? "Neues Rezept" : ""))}</div>
+      <span class="ed-dirty hidden" id="edDirtyMark">${r._new ? "neu, noch nicht angelegt" : "ungesichert"}</span>
+      ${r._new ? "" : `<button class="danger" onclick="askDeleteRecipe()" title="Rezept löschen">Löschen</button>`}
       <button class="plain" onclick="edRevert()">Verwerfen</button>
-      <button class="primary" id="edSaveBtn" onclick="edSave()" title="⌘S / Strg+S">Sichern</button>
+      <button class="primary" id="edSaveBtn" onclick="edSave()" title="⌘S / Strg+S">${r._new ? "Anlegen" : "Sichern"}</button>
     </div>
     <div class="ed-form">
       <div class="ed-top">
@@ -759,7 +777,7 @@ function renderEd() {
     </div>`;
   $("edPane").querySelectorAll("[data-f]").forEach(el => el.addEventListener("input", () => {
     r[el.dataset.f] = el.value;
-    if (el.dataset.f === "title") $("edBarTitle").textContent = el.value;
+    if (el.dataset.f === "title") $("edBarTitle").textContent = el.value || (r._new ? "Neues Rezept" : "");
     edMark();
   }));
   renderIng(); renderSteps(); edMark();
@@ -863,6 +881,10 @@ function edToggleColl(id) {
 }
 function edRevert() {
   if (!edCur) return;
+  if (edCur._new) {
+    if (edDirty()) { askDiscard(() => { edCur = null; renderEd(); renderEdList(); }); return; }
+    edCur = null; renderEd(); renderEdList(); return;
+  }
   const r = edRecipes.find(x => x.id === edCur.id); if (!r) return;
   edSet(r); renderEd();
 }
@@ -874,9 +896,29 @@ async function edSave(force = false) {
   if (!p.title) { toast("Der Titel darf nicht leer sein."); return; }
   const bad = edCur.ingredients.find(i => (i.name || "").trim() && isNaN(parseAmount(i._amount)));
   if (bad) { toast(`Menge bei „${bad.name}“ ist keine Zahl.`); return; }
-  if (!edDirty()) { toast("Nichts geändert."); return; }
+  if (!edCur._new && !edDirty()) { toast("Nichts geändert."); return; }
+  if (edCur._new && !force) {
+    const twin = edRecipes.find(x => normKey(x.title) === normKey(p.title));
+    if (twin) {
+      openModal("Titel gibt es schon",
+        `<p>Es gibt schon ein Rezept „${esc(twin.title)}“. Trotzdem ein zweites anlegen?</p>`,
+        async () => { await edSave(true); }, "Trotzdem anlegen", "primary");
+      return;
+    }
+  }
   edSaving = true; $("edSaveBtn").disabled = true;
   try {
+    if (edCur._new) {
+      const { data, error } = await sb.from("recipes").insert({ ...p, household_id: edHid })
+        .select(EDIT_COLS).single();
+      if (error) throw error;
+      edRecipes.push(data);
+      edRecipes.sort((a, b) => String(a.title).localeCompare(String(b.title), "de"));
+      edSet(data);
+      renderEd(); renderEdList();
+      toast("Angelegt. In der App erscheint es nach dem Aktualisieren.");
+      return;
+    }
     // Wurde das Rezept inzwischen in der App geändert? Dann nicht still überschreiben.
     if (!force) {
       const { data: now, error } = await sb.from("recipes").select(EDIT_COLS).eq("id", edCur.id).single();
@@ -897,6 +939,99 @@ async function edSave(force = false) {
     toast("Gesichert. In der App erscheint es nach dem Aktualisieren.");
   } catch (e) { toast("Sichern fehlgeschlagen: " + (e.message || e)); }
   finally { edSaving = false; const b = $("edSaveBtn"); if (b) b.disabled = false; }
+}
+
+// Rezept löschen. Was an der Datenbank hängt (Stand 04.12.):
+// meal_plan.recipe_id ON DELETE SET NULL  → Planer-Einträge blieben als leere Zeilen
+//   stehen, deshalb hier mit ihren Resten (leftover_of) selbst entfernen; Stimmen
+//   (meal_plan_votes) gehen per CASCADE mit.
+// cook_log  ON DELETE CASCADE             → Kochhistorie geht von selbst mit.
+// food_log  ON DELETE SET NULL            → Tracking bleibt mit seinen Nährwerten.
+// Fotos: Bucket rezeptfotos, Ordner <Rezept-ID>/ – kein Fremdschlüssel, also selbst
+//   aufräumen. Löschen erlaubt photo_path_allowed auch nach dem Rezept.
+// Sammlungen und Tags stehen im Rezept selbst (collection_ids, tags).
+const PHOTO_BUCKET = "rezeptfotos";
+const localDay = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+async function edDeleteInfo(id) {
+  const [p, c, l, row] = await Promise.all([
+    sb.from("meal_plan").select("id,day").eq("recipe_id", id),
+    sb.from("cook_log").select("id", { count: "exact", head: true }).eq("recipe_id", id),
+    sb.from("food_log").select("id", { count: "exact", head: true }).eq("recipe_id", id),
+    sb.from("recipes").select("image_path").eq("id", id).single(),
+  ]);
+  if (p.error) throw p.error;
+  if (row.error) throw row.error;
+  const plan = p.data || [];
+  // Reste dieser Einträge (können auf ein Rezept oder eine eigene Mahlzeit zeigen)
+  let rest = [];
+  if (plan.length) {
+    const r = await sb.from("meal_plan").select("id,day").in("leftover_of", plan.map(x => x.id));
+    if (r.error) throw r.error;
+    rest = (r.data || []).filter(x => !plan.some(y => y.id === x.id));
+  }
+  // Fotos: Ordner des Rezepts (App schreibt die ID mal groß, mal klein) plus image_path
+  const img = row.data && row.data.image_path;
+  const folders = [...new Set([id, String(id).toUpperCase(), img ? img.split("/")[0] : null].filter(Boolean))];
+  const photos = new Set(img ? [img] : []);
+  for (const f of folders) {
+    const { data } = await sb.storage.from(PHOTO_BUCKET).list(f, { limit: 1000 });
+    (data || []).filter(o => o.name && !o.name.startsWith(".") && o.id).forEach(o => photos.add(`${f}/${o.name}`));
+  }
+  return { plan: [...plan, ...rest], restCount: rest.length, photos: [...photos],
+           cooks: c.error ? 0 : (c.count || 0), logs: l.error ? 0 : (l.count || 0) };
+}
+
+async function askDeleteRecipe() {
+  if (!edCur || edCur._new) return;
+  const r = edRecipes.find(x => sameId(x.id, edCur.id)); if (!r) return;
+  let info;
+  try { info = await edDeleteInfo(r.id); }
+  catch (e) { toast("Prüfen fehlgeschlagen: " + (e.message || e)); return; }
+  const today = localDay();
+  const ahead = info.plan.filter(x => String(x.day) >= today).length;
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const items = [];
+  if (info.plan.length) items.push(`Planer: ${n(info.plan.length, "Eintrag wird", "Einträge werden")} entfernt` +
+    `${ahead ? `, davon ${ahead} ab heute` : ""}${info.restCount ? ` (inkl. ${info.restCount} Reste)` : ""}.`);
+  if (info.photos.length) items.push(`${n(info.photos.length, "Foto wird", "Fotos werden")} aus dem Speicher gelöscht.`);
+  if (info.cooks) items.push(`Kochhistorie: ${n(info.cooks, "Eintrag geht", "Einträge gehen")} verloren.`);
+  if (info.logs) items.push(`Tracking: ${n(info.logs, "Eintrag bleibt", "Einträge bleiben")} mit Nährwerten erhalten, nur ohne Verknüpfung.`);
+  items.push("Sammlungen und Tags hängen am Rezept und verschwinden mit ihm.");
+  openModal("Rezept endgültig löschen?",
+    `<p>„${esc(r.title)}“ wird für den ganzen Haushalt gelöscht, auch in der App. Das lässt sich nicht rückgängig machen.</p>
+     <ul class="ed-gone">${items.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+     <label for="confirmTitle">Zum Bestätigen den Titel eintippen</label>
+     <input id="confirmTitle" autocomplete="off" placeholder="${esc(r.title)}">`,
+    async () => {
+      if (normKey($("confirmTitle").value) !== normKey(r.title)) throw new Error("Der Titel stimmt nicht.");
+      await edDelete(r, info);
+    });
+  setTimeout(() => {
+    const el = $("confirmTitle"); if (!el) return;
+    el.focus();
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("mOk").click(); } });
+  }, 50);
+}
+
+async function edDelete(r, info) {
+  // Erst das Rezept: scheitert das, ist nichts verloren.
+  const { data, error } = await sb.from("recipes").delete().eq("id", r.id).select("id");
+  if (error) throw error;
+  if (!data || !data.length) throw new Error("Nicht gelöscht – das Rezept gibt es nicht mehr oder es fehlt die Berechtigung.");
+  const warn = [];
+  if (info.plan.length) {
+    const p = await sb.from("meal_plan").delete().in("id", info.plan.map(x => x.id));
+    if (p.error) warn.push("Planer: " + p.error.message);
+  }
+  if (info.photos.length) {
+    const f = await sb.storage.from(PHOTO_BUCKET).remove(info.photos);
+    if (f.error) warn.push("Fotos: " + f.error.message);
+  }
+  edRecipes = edRecipes.filter(x => !sameId(x.id, r.id));
+  if (edCur && sameId(edCur.id, r.id)) edCur = null;
+  renderEd(); renderEdList();
+  toast(warn.length ? `Gelöscht, aber nicht alles aufgeräumt: ${warn.join(" · ")}` : `„${r.title}“ gelöscht.`);
 }
 
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") show("login"); });

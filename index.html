@@ -149,6 +149,13 @@ body.edit-wide .wrap { max-width: 1320px; }
 .ac-item .via { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
 .ac-foot { color: var(--muted); font-size: 11px; padding: 4px 9px 2px; border-top: 1px solid var(--line); margin-top: 3px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.notes { margin-top: 6px; font-size: 14px; }
+.notes summary { color: var(--muted); cursor: pointer; list-style: none; display: inline-block; padding: 2px 0; }
+.notes summary::-webkit-details-marker { display: none; }
+.notes summary::before { content: "▸"; display: inline-block; width: 1em; transition: transform .15s; }
+.notes[open] summary::before { transform: rotate(90deg); }
+.notes .txt { margin: 4px 0 0 1em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes.none { color: var(--muted); }
 .chip { font-size: 13px; padding: 5px 10px; border-radius: 999px; background: var(--line); color: var(--muted); font-weight: 500; }
 .chip.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
@@ -499,6 +506,52 @@ async function callRelease(body) {
   if (data && data.error) { const e = new Error(data.error); e.setup = !!data.setup; throw e; }
   return data;
 }
+// Changelog je Lauf: steht im Text des GitHub-Releases im öffentlichen Repo
+// kuechenplan-releases (echt: Tag v<Version>, Test: Name „Test <Version> (<Build>)“).
+// Ohne Anmeldung lesbar, GitHub erlaubt so aber nur 60 Abfragen pro Stunde:
+// deshalb höchstens alle 2 Minuten neu holen. Zusätzlich merkt sich dieser Browser
+// den Text beim Start, damit auch laufende und fehlgeschlagene Läufe ihn zeigen.
+const REL_API = "https://api.github.com/repos/GambleGuy/kuechenplan-releases/releases?per_page=50";
+let relNotes = { at: 0, list: [] }, relOpen = new Set();
+async function fetchReleaseNotes() {
+  if (Date.now() - relNotes.at < 120000) return;
+  relNotes.at = Date.now();
+  try {
+    const r = await fetch(REL_API, { headers: { Accept: "application/vnd.github+json" } });
+    if (r.ok) relNotes.list = await r.json();
+  } catch { /* ohne Netz: nur die im Browser gemerkten Texte */ }
+}
+const localNotes = () => { try { return JSON.parse(localStorage.getItem("relNotesLocal") || "[]"); } catch { return []; } };
+function rememberNotes(version, test, notes) {
+  try {
+    const all = [{ version, test, notes, at: Date.now() }, ...localNotes()].slice(0, 30);
+    localStorage.setItem("relNotesLocal", JSON.stringify(all));
+  } catch {}
+}
+function notesFor(r) {
+  const m = /Küchenplan (\d+(?:\.\d+){0,2})( · Test)?/.exec(r.title || "");
+  if (!m) return null;
+  const version = m[1], test = !!m[2], start = new Date(r.created_at).getTime();
+  const near = (t) => Math.abs(new Date(t).getTime() - start);
+  let found = null;
+  if (test) {
+    // Mehrere Tests derselben Version möglich: das Release, das nach dem Start am nächsten liegt.
+    const cands = relNotes.list.filter(x => String(x.name || "").startsWith(`Test ${version} (`)
+      && new Date(x.created_at).getTime() >= start - 60000);
+    cands.sort((a, b) => near(a.created_at) - near(b.created_at));
+    if (cands[0]) found = String(cands[0].body || "").replace(/^Nur Test, nicht in der Quelle\.\s*/, "");
+  } else {
+    const x = relNotes.list.find(x => x.tag_name === `v${version}`);
+    if (x) found = String(x.body || "");
+  }
+  if (!found) {
+    const l = localNotes().filter(x => x.version === version && !!x.test === test && Math.abs(x.at - start) < 15 * 60000);
+    l.sort((a, b) => Math.abs(a.at - start) - Math.abs(b.at - start));
+    if (l[0]) found = l[0].notes || "Fehlerbehebungen und Verbesserungen.";
+  }
+  return found && found.trim() ? found.trim() : null;
+}
+function toggleNotes(id, el) { if (el.open) relOpen.add(id); else relOpen.delete(id); }
 const RUN_STATE = {
   queued: ["Wartet auf Mac", "badge"], waiting: ["Wartet auf Mac", "badge"], requested: ["Wartet auf Mac", "badge"], pending: ["Wartet auf Mac", "badge"],
   in_progress: ["Läuft …", "badge warn"],
@@ -524,6 +577,7 @@ async function loadRelease() {
     ? `In SideStore ist gerade Version ${rel.current} (vom ${fmtDate(rel.currentDate)}).`
     : "Aktuelle Version in SideStore nicht lesbar.";
   suggestVersion();
+  await fetchReleaseNotes();
   const runs = rel.runs || [];
   const active = runs.some(r => r.status !== "completed");
   $("relRuns").innerHTML = runs.length ? `<div class="sub" style="margin:4px 2px 8px">Letzte Läufe</div>` + runs.map((r, i) => {
@@ -537,10 +591,14 @@ async function loadRelease() {
       ? `<div class="sub">Fehler bei „${esc(r.failed_step)}“${inputs ? ". Bitte mit neuer Versionsnummer starten." : ""}</div>` : "";
     const retry = failed && !inputs && !active
       ? `<button class="plain" style="margin-top:6px;padding:4px 0" onclick="retryRelease(${Number(r.id)}, this)">↻ Erneut versuchen</button>` : "";
+    const nt = notesFor(r), rid = Number(r.id);
+    const notes = nt
+      ? `<details class="notes" ontoggle="toggleNotes(${rid}, this)"${relOpen.has(rid) ? " open" : ""}><summary>Changelog</summary><div class="txt">${esc(nt)}</div></details>`
+      : r.status === "completed" ? `<div class="notes none">Kein Changelog gespeichert</div>` : "";
     return `<div class="card run"><div class="row"><div class="main">
         <div class="title">${esc(r.title)}</div>
         <div class="sub">${fmtDateTime(r.created_at)} · ${mins} Min.${r.attempt > 1 ? ` · Versuch ${Number(r.attempt)}` : ""}</div>
-        <div class="badges"><span class="${cls}">${txt}</span></div>${why}${retry}
+        <div class="badges"><span class="${cls}">${txt}</span></div>${why}${notes}${retry}
       </div><a href="${esc(r.url)}" target="_blank" rel="noopener">Details</a></div></div>`;
   }).join("") : "";
   if (active) {
@@ -581,6 +639,8 @@ function askRelease() {
       + (watch ? `<p class="hint">Mit Watch-App (braucht das Watch-fähige SideStore).</p>` : `<p><b>Ohne Watch-App:</b> Die Uhr-App verschwindet beim Update.</p>`),
     async () => {
       await callRelease({ action: "start", version, notes, test, where: relWhere, keep_watch: watch });
+      rememberNotes(version, test, notes);
+      relNotes.at = 0;
       toast("Release gestartet.");
       // Felder leeren; die Version füllt sich beim nächsten Laden mit dem neuen Vorschlag.
       $("relVersion").value = ""; $("relNotes").value = ""; $("relTest").checked = false; $("relWatch").checked = true; relEdited = false;

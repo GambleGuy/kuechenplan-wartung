@@ -393,16 +393,20 @@ function vCmp(a, b) {
 // Testversion = veröffentlichte Version plus laufende dritte Zahl (0.7 → 0.7.1, 0.7.2 …).
 function suggestions() {
   const cur = rel && rel.current ? rel.current : "0.0";
-  const [a, b] = vParts(cur);
+  const [a, b, c] = vParts(cur);
+  const three = String(cur).split(".").length >= 3;
   const used = (rel && rel.runs || [])
     .filter(r => r.status !== "completed" || r.conclusion === "success")
     .map(r => { const m = /Küchenplan (\d+(?:\.\d+){0,2})( · Test)?/.exec(r.title || ""); return m ? { v: m[1], test: !!m[2] } : null; })
     .filter(Boolean);
-  let real = `${a}.${b + 1}`;
-  for (const u of used) if (vParts(u.v).length === 2 && vCmp(u.v, cur) > 0 && vCmp(u.v, real) > 0) real = u.v;
-  let n = 0;
-  for (const u of used) { const p = vParts(u.v); if (p.length === 3 && p[0] === a && p[1] === b) n = Math.max(n, p[2]); }
-  return { real, test: `${a}.${b}.${n + 1}` };
+  // Dritte Zahl zählt numerisch hoch (0.7.9 → 0.7.10, 0.7.27 → 0.7.28), nie als Text.
+  let n = three ? c : 0;
+  for (const u of used) { const p = vParts(u.v); if (String(u.v).split(".").length === 3 && p[0] === a && p[1] === b) n = Math.max(n, p[2]); }
+  const next3 = `${a}.${b}.${n + 1}`;
+  // Steht schon eine dreistellige Version in SideStore, zählt auch das echte Release dort weiter.
+  let real = three ? next3 : `${a}.${b + 1}`;
+  for (const u of used) if (String(u.v).split(".").length === 2 && vCmp(u.v, cur) > 0 && vCmp(u.v, real) > 0) real = u.v;
+  return { real, test: next3 };
 }
 function suggestVersion() {
   if (relEdited || !rel) return;

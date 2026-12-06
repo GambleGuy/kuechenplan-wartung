@@ -54,6 +54,8 @@ button.primary { background: var(--accent); color: #fff; }
 button.danger { background: var(--danger-soft); color: var(--danger); }
 button.danger.solid { background: var(--danger); color: #fff; }
 button.plain { background: transparent; color: var(--muted); padding: 9px 8px; }
+button.copyid { background: transparent; color: var(--muted); padding: 0 4px; margin-left: 2px; font-size: 14px; line-height: 1; vertical-align: baseline; }
+button.copyid.ok { color: var(--accent); }
 input, textarea { font: inherit; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--card); color: var(--text); }
 label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px; }
@@ -388,6 +390,13 @@ function render() {
   }).join("") : '<div class="empty">Keine Nutzer.</div>';
 }
 
+// Lauf-ID in die Zwischenablage, kurz ✓ statt ⧉ als Rückmeldung.
+async function copyRunId(id, btn) {
+  try { await navigator.clipboard.writeText(String(id)); }
+  catch { prompt("Lauf-ID", String(id)); return; }
+  btn.textContent = "✓"; btn.classList.add("ok");
+  setTimeout(() => { btn.textContent = "⧉"; btn.classList.remove("ok"); }, 1500);
+}
 async function copyCode(id) {
   const h = households.find(x => x.id === id); if (!h || !h.invite_code) return;
   try { await navigator.clipboard.writeText("Küchenplan-App, Haushaltseinladungscode: " + h.invite_code); toast("Einladungscode kopiert."); }
@@ -597,7 +606,7 @@ async function loadRelease() {
       : r.status === "completed" ? `<div class="notes none">Kein Changelog gespeichert</div>` : "";
     return `<div class="card run"><div class="row"><div class="main">
         <div class="title">${esc(r.title)}</div>
-        <div class="sub">${fmtDateTime(r.created_at)} · ${mins} Min.${r.attempt > 1 ? ` · Versuch ${Number(r.attempt)}` : ""} · <a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:inherit" title="Lauf-ID auf GitHub, zum Nachfragen nennen">ID ${Number(r.id)}</a></div>
+        <div class="sub">${fmtDateTime(r.created_at)} · ${mins} Min.${r.attempt > 1 ? ` · Versuch ${Number(r.attempt)}` : ""} · <a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:inherit" title="Lauf-ID auf GitHub, zum Nachfragen nennen">ID ${Number(r.id)}</a><button class="copyid" onclick="copyRunId(${Number(r.id)}, this)" title="Lauf-ID kopieren" aria-label="Lauf-ID kopieren">⧉</button></div>
         <div class="badges"><span class="${cls}">${txt}</span></div>${why}${notes}${retry}
       </div><a href="${esc(r.url)}" target="_blank" rel="noopener">Details</a></div></div>`;
   }).join("") : "";

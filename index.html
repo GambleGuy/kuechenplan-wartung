@@ -1214,13 +1214,23 @@ async function edDelete(r, info) {
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") show("login"); });
 // Neue Fassung der Seite sofort übernehmen: Service Worker beim Öffnen und
 // beim Zurückkehren prüfen, bei einem Wechsel einmal neu laden.
+// Neu geladen wird nur, wenn diese Seite selbst ein Update gefunden hat
+// (updatefound), und höchstens einmal je 60 s. Safari-Web-Apps im Dock melden
+// controllerchange auch ohne neue Fassung, das lud die Seite endlos neu (09.12.).
 if ("serviceWorker" in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
-  let reloaded = false;
+  let updateSeen = false, reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (hadController && !reloaded) { reloaded = true; location.reload(); }
+    if (!hadController || !updateSeen || reloaded) return;
+    let last = 0;
+    try { last = Number(sessionStorage.getItem("swReloadAt")) || 0; } catch (_) {}
+    if (Date.now() - last < 60000) return;
+    reloaded = true;
+    try { sessionStorage.setItem("swReloadAt", String(Date.now())); } catch (_) {}
+    location.reload();
   });
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+    reg.addEventListener("updatefound", () => { if (hadController) updateSeen = true; });
     reg.update().catch(() => {});
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") reg.update().catch(() => {});
